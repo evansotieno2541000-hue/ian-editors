@@ -1,4 +1,3 @@
-
 (() => {
   "use strict";
 
@@ -9,125 +8,180 @@
     return;
   }
 
-  const video = document.getElementById("videoPreview");
-  const playBtn = document.getElementById("playBtn");
-  const pauseBtn = document.getElementById("pauseBtn");
-  const playhead = document.getElementById("playhead");
-  const timelineScroll = document.querySelector(".timeline-scroll");
-  const timelineRuler = document.getElementById("timelineRuler");
+  const $ = id => document.getElementById(id);
+
+  const video = $("videoPreview");
+  const playBtn = $("playBtn");
+  const pauseBtn = $("pauseBtn");
+  const stopBtn = $("stopBtn");
+  const playhead = $("playhead");
+  const timelineRuler = $("timelineRuler");
 
   let playbackFrame = null;
+  let lastTimestamp = 0;
   let isPlaying = false;
+  let currentTimelineTime = 0;
 
   function getPixelsPerSecond() {
+    if (window.IANEditorTimeline?.getPixelsPerSecond) {
+      return window.IANEditorTimeline.getPixelsPerSecond();
+    }
     const track = document.querySelector(".track-content");
-
     if (!track) return 50;
-
-    const value = parseFloat(
-      getComputedStyle(track).getPropertyValue("--pixels-per-second")
-    );
-
-    return Number.isFinite(value) && value > 0 ? value : 50;
-  }
-
-  function getTimelineTime() {
-    if (!playhead || !timelineScroll) return 0;
-
-    const left = parseFloat(playhead.style.left) || 0;
-
-    return Math.max(0, left / getPixelsPerSecond());
+    const raw = getComputedStyle(track).getPropertyValue("--pixels-per-second");
+    const parsed = parseFloat(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 50;
   }
 
   function formatTime(seconds) {
-    const safeSeconds = Math.max(0, seconds || 0);
-    const minutes = Math.floor(safeSeconds / 60);
-    const remaining = Math.floor(safeSeconds % 60);
-    const milliseconds = Math.floor(
-      (safeSeconds % 1) * 100
-    );
+    const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
+    const minutes = Math.floor(safe / 60);
+    const secs = Math.floor(safe % 60);
+    const hundredths = Math.floor((safe % 1) * 100);
 
     return (
       String(minutes).padStart(2, "0") +
       ":" +
-      String(remaining).padStart(2, "0") +
+      String(secs).padStart(2, "0") +
       "." +
-      String(milliseconds).padStart(2, "0")
+      String(hundredths).padStart(2, "0")
     );
   }
 
-  function updateTimeDisplay(seconds) {
-    const currentTime = document.getElementById("currentTime");
-
-    if (currentTime) {
-      currentTime.textContent = formatTime(seconds);
+  function setTransportButtons(playing) {
+    if (playBtn && pauseBtn) {
+      playBtn.style.display = playing ? "none" : "inline-flex";
+      pauseBtn.style.display = playing ? "inline-flex" : "none";
     }
   }
 
-  function updatePlayhead(seconds) {
-    if (!playhead) return;
+  function getProjectDuration() {
+    const clips = Array.isArray(editor.clips) ? editor.clips : [];
+    const maxClipEnd = clips.reduce(
+      (max, clip) => Math.max(max, (clip.start || 0) + (clip.duration || 0)),
+      0
+    );
+    const videoDur = video && Number.isFinite(video.duration) ? video.duration : 0;
+    return Math.max(maxClipEnd, videoDur, 0);
+  }
 
-    const left = seconds * getPixelsPerSecond();
+  function updatePlayheadUI(seconds) {
+    currentTimelineTime = Math.max(0, seconds);
 
-    playhead.style.left = `${left}px`;
+    if (playhead) {
+      playhead.style.left = `${currentTimelineTime * getPixelsPerSecond()}px`;
+    }
 
-    updateTimeDisplay(seconds);
+    const display = $("currentTime");
+    if (display) {
+      display.textContent = formatTime(currentTimelineTime);
+    }
+  }
+
+  function syncMediaAt(seconds, playing) {
+    const time = Math.max(0, seconds);
+    const clips = Array.isArray(editor.clips) ? editor.clips : [];
+    const activeVideoClip = clips.find(
+      c => c.type === "video" && time >= (c.start || 0) && time < (c.start || 0) + (c.duration || 0)
+    );
+
+    if (video) {
+      if (activeVideoClip && activeVideoClip.url) {
+        if (video.src !== activeVideoClip.url) {
+          video.src = activeVideoClip.url;
+          video.style.display = "block";
+        }
+        const mediaTarget = (activeVideoClip.trimStart || 0) + (time - (activeVideoClip.start || 0));
+        if (Math.abs(video.currentTime - mediaTarget) > 0.18 && Number.isFinite(mediaTarget)) {
+          try {
+            video.currentTime = Math.max(0, mediaTarget);
+          } catch (_) {}
+        }
+        if (playing && video.paused) {
+          video.play().catch(() => {});
+        } else if (!playing && !video.paused) {
+          video.pause();
+        }
+      } else if (video.src && !activeVideoClip) {
+        // If no clip on timeline yet, fall back to direct preview video
+        const hasAnyVideoClip = clips.some(c => c.type === "video");
+        if (!hasAnyVideoClip && Number.isFinite(video.duration)) {
+          if (Math.abs(video.currentTime - time) > 0.25) {
+            try {
+              video.currentTime = Math.min(time, video.duration);
+            } catch (_) {}
+          }
+          if (playing && video.paused) {
+            video.play().catch(() => {});
+          } else if (!playing && !video.paused) {
+            video.pause();
+          }
+        } else if (!playing && !video.paused) {
+          video.pause();
+        }
+      }
+    }
+
+    // Toggle visibility of timed text & image elements if tagged
+    clips.forEach(c => {
+      if ((c.type === "text" || c.type === "image") && c.domElement) {
+        const start = c.start || 0;
+        const end = start + (c.duration || 0);
+        c.domElement.style.display = time >= start && time <= end ? "" : "none";
+      }
+    });
   }
 
   function seek(seconds) {
     const target = Math.max(0, seconds);
-
-    if (video && video.duration && Number.isFinite(video.duration)) {
-      video.currentTime = Math.min(target, video.duration);
-    }
-
-    updatePlayhead(target);
+    updatePlayheadUI(target);
+    syncMediaAt(target, isPlaying);
   }
 
-  function updatePlayback() {
+  function tick(now) {
     if (!isPlaying) return;
 
-    const current = video ? video.currentTime : getTimelineTime();
+    const dt = Math.min((now - lastTimestamp) / 1000, 0.1);
+    lastTimestamp = now;
 
-    updatePlayhead(current);
+    const nextTime = currentTimelineTime + dt;
+    const totalDuration = getProjectDuration();
 
-    if (video && video.ended) {
-      stopPlayback();
+    if (totalDuration > 0 && nextTime >= totalDuration) {
+      stopPlayback(0);
       return;
     }
 
-    playbackFrame = requestAnimationFrame(updatePlayback);
+    updatePlayheadUI(nextTime);
+    syncMediaAt(nextTime, true);
+
+    playbackFrame = requestAnimationFrame(tick);
   }
 
   async function startPlayback() {
     if (isPlaying) return;
 
-    if (!video || !video.src) {
-      alert("Upload a video before playing the preview.");
+    const hasVideoSrc = Boolean(video && video.src);
+    const hasClips = Array.isArray(editor.clips) && editor.clips.length > 0;
+
+    if (!hasVideoSrc && !hasClips) {
+      alert("Import media before playing the preview.");
       return;
     }
 
-    try {
-      if (video.ended) {
-        video.currentTime = 0;
-      }
-
-      await video.play();
-
-      isPlaying = true;
-
-      if (playBtn) playBtn.style.display = "none";
-      if (pauseBtn) pauseBtn.style.display = "inline-flex";
-
-      updatePlayback();
-
-    } catch (error) {
-      console.error("Playback error:", error);
-      alert("Could not play this video. Check the selected media.");
+    const totalDuration = getProjectDuration();
+    if (totalDuration > 0 && currentTimelineTime >= totalDuration) {
+      updatePlayheadUI(0);
     }
+
+    isPlaying = true;
+    lastTimestamp = performance.now();
+    setTransportButtons(true);
+    syncMediaAt(currentTimelineTime, true);
+    playbackFrame = requestAnimationFrame(tick);
   }
 
-  function stopPlayback() {
+  function stopPlayback(resetToSeconds = null) {
     isPlaying = false;
 
     if (playbackFrame !== null) {
@@ -135,15 +189,18 @@
       playbackFrame = null;
     }
 
-    if (video) {
+    if (video && !video.paused) {
       video.pause();
     }
 
-    if (playBtn) playBtn.style.display = "inline-flex";
-    if (pauseBtn) pauseBtn.style.display = "none";
+    setTransportButtons(false);
 
-    if (video) {
-      updatePlayhead(video.currentTime);
+    if (typeof resetToSeconds === "number") {
+      updatePlayheadUI(resetToSeconds);
+      syncMediaAt(resetToSeconds, false);
+    } else {
+      updatePlayheadUI(currentTimelineTime);
+      syncMediaAt(currentTimelineTime, false);
     }
   }
 
@@ -155,40 +212,44 @@
     }
   }
 
-  if (playBtn) {
-    playBtn.addEventListener("click", startPlayback);
-  }
+  // Use capture phase so playback state stays in sync even if other scripts listen
+  playBtn?.addEventListener("click", e => {
+    e.stopImmediatePropagation();
+    startPlayback();
+  }, true);
 
-  if (pauseBtn) {
-    pauseBtn.addEventListener("click", stopPlayback);
-  }
+  pauseBtn?.addEventListener("click", e => {
+    e.stopImmediatePropagation();
+    stopPlayback();
+  }, true);
 
-  if (video) {
-    video.addEventListener("timeupdate", () => {
-      if (!isPlaying) {
-        updatePlayhead(video.currentTime);
-      }
-    });
-
-    video.addEventListener("ended", stopPlayback);
-  }
+  stopBtn?.addEventListener("click", e => {
+    e.stopImmediatePropagation();
+    stopPlayback(0);
+  }, true);
 
   if (timelineRuler) {
     timelineRuler.addEventListener("click", event => {
+      const firstContent = document.querySelector(".track-content");
+      const offsetLeft = firstContent
+        ? Math.max(0, firstContent.getBoundingClientRect().left - timelineRuler.getBoundingClientRect().left)
+        : 0;
       const rect = timelineRuler.getBoundingClientRect();
-      const clickPosition = event.clientX - rect.left;
-
-      seek(clickPosition / getPixelsPerSecond());
+      const clickPos = Math.max(0, event.clientX - rect.left - offsetLeft);
+      seek(clickPos / getPixelsPerSecond());
     });
   }
 
   window.IANEditorPlayback = {
     play: startPlayback,
     pause: stopPlayback,
+    stop: () => stopPlayback(0),
     toggle: togglePlayback,
     seek,
-    getTime: getTimelineTime
+    getTime: () => currentTimelineTime,
+    isPlaying: () => isPlaying
   };
 
-  updateTimeDisplay(0);
+  setTransportButtons(false);
+  updatePlayheadUI(0);
 })();
