@@ -1,0 +1,517 @@
+
+/* ==========================================
+   IAN EDITORS - TIMELINE ENGINE
+========================================== */
+
+const timelineEditor = window.IANEditor;
+
+if (!timelineEditor) {
+  console.error("IAN EDITORS: Load script.js before timeline.js");
+} else {
+
+  let selectedTimelineClip = null;
+  let selectedTimelineElement = null;
+  let pixelsPerSecond = 25;
+  let isDraggingClip = false;
+
+  const timelineTracks = {
+    background: "backgroundTrack",
+    video: "videoTrack",
+    image: "imageTrack",
+    audio: "audioTrack",
+    text: "textTrack"
+  };
+
+  // ========================================
+  // TRACK HELPERS
+  // ========================================
+
+  function getTrackElement(type) {
+    return document.getElementById(timelineTracks[type]);
+  }
+
+  function getClipElement(clipId) {
+    return document.querySelector(
+      `[data-clip-id="${clipId}"]`
+    );
+  }
+
+  function getClipTrack(clip) {
+    return getTrackElement(clip.type);
+  }
+
+  // ========================================
+  // SELECT CLIP
+  // ========================================
+
+  function selectTimelineItem(clip, element) {
+    document.querySelectorAll(".timeline-clip").forEach(item => {
+      item.classList.remove("selected");
+    });
+
+    element.classList.add("selected");
+
+    selectedTimelineClip = clip;
+    selectedTimelineElement = element;
+
+    timelineEditor.selectedClip = clip;
+
+    showClipProperties(clip);
+  }
+
+  function showClipProperties(clip) {
+    const panel = document.getElementById("propertiesContent");
+
+    panel.innerHTML = `
+      <h3 style="margin-bottom:12px;">Clip Properties</h3>
+
+      <p><strong>Name:</strong></p>
+      <p>${escapeTimelineHTML(clip.item.name)}</p>
+
+      <p style="margin-top:12px;">
+        <strong>Type:</strong> ${escapeTimelineHTML(clip.type)}
+      </p>
+
+      <p style="margin-top:12px;">
+        <strong>Duration:</strong>
+        ${formatTimelineTime(clip.item.duration || 0)}
+      </p>
+
+      <label style="display:block;margin-top:15px;">
+        Clip Start (seconds)
+      </label>
+
+      <input
+        id="clipStartInput"
+        type="number"
+        min="0"
+        step="0.1"
+        value="${clip.start || 0}"
+        style="width:100%;margin-top:6px;"
+      >
+
+      <label style="display:block;margin-top:15px;">
+        Clip Duration (seconds)
+      </label>
+
+      <input
+        id="clipDurationInput"
+        type="number"
+        min="0.1"
+        step="0.1"
+        value="${clip.duration || clip.item.duration || 5}"
+        style="width:100%;margin-top:6px;"
+      >
+
+      <button id="applyClipProperties"
+        style="width:100%;margin-top:15px;">
+        Apply Changes
+      </button>
+    `;
+
+    document.getElementById("applyClipProperties")
+      .addEventListener("click", applyClipProperties);
+  }
+
+  function applyClipProperties() {
+    if (!selectedTimelineClip) return;
+
+    const start = Number(
+      document.getElementById("clipStartInput").value
+    );
+
+    const duration = Number(
+      document.getElementById("clipDurationInput").value
+    );
+
+    if (!Number.isFinite(start) || start < 0) {
+      alert("Enter a valid clip start time.");
+      return;
+    }
+
+    if (!Number.isFinite(duration) || duration <= 0) {
+      alert("Enter a valid clip duration.");
+      return;
+    }
+
+    selectedTimelineClip.start = start;
+    selectedTimelineClip.duration = duration;
+
+    renderTimelineClip(selectedTimelineClip);
+
+    showClipProperties(selectedTimelineClip);
+
+    document.getElementById("saveStatus").textContent =
+      "Timeline updated";
+  }
+
+  // ========================================
+  // RENDER CLIPS
+  // ========================================
+
+  function renderTimelineClip(clip) {
+    const track = getClipTrack(clip);
+
+    if (!track) return;
+
+    let element = getClipElement(clip.id);
+
+    if (!element) {
+      element = document.createElement("div");
+      element.className = `timeline-clip ${clip.type}`;
+      element.dataset.clipId = clip.id;
+
+      track.appendChild(element);
+    }
+
+    element.textContent = clip.item.name;
+
+    const duration = clip.duration ||
+      clip.item.duration ||
+      5;
+
+    const start = clip.start || 0;
+
+    element.style.position = "absolute";
+    element.style.left = (start * pixelsPerSecond) + "px";
+    element.style.width =
+      Math.max(35, duration * pixelsPerSecond) + "px";
+
+    element.style.transform = "none";
+    element.title = clip.item.name;
+
+    element.onclick = event => {
+      event.stopPropagation();
+      selectTimelineItem(clip, element);
+    };
+
+    element.draggable = false;
+
+    addClipDragging(element, clip);
+  }
+
+  // ========================================
+  // CLIP DRAGGING
+  // ========================================
+
+  function addClipDragging(element, clip) {
+    let startX = 0;
+    let originalStart = 0;
+    let originalType = clip.type;
+
+    element.onpointerdown = event => {
+      if (event.button !== 0) return;
+
+      isDraggingClip = false;
+
+      startX = event.clientX;
+      originalStart = clip.start || 0;
+      originalType = clip.type;
+
+      element.setPointerCapture(event.pointerId);
+
+      const move = moveEvent => {
+        const difference = moveEvent.clientX - startX;
+
+        if (Math.abs(difference) > 3) {
+          isDraggingClip = true;
+        }
+
+        if (!isDraggingClip) return;
+
+        const newStart =
+          Math.max(0, originalStart + difference / pixelsPerSecond);
+
+        clip.start = newStart;
+
+        element.style.left =
+          newStart * pixelsPerSecond + "px";
+      };
+
+      const finish = endEvent => {
+        element.removeEventListener("pointermove", move);
+        element.removeEventListener("pointerup", finish);
+        element.removeEventListener("pointercancel", finish);
+
+        const target = document.elementFromPoint(
+          endEvent.clientX,
+          endEvent.clientY
+        );
+
+        const track = target?.closest(".timeline-track");
+
+        if (track && isDraggingClip) {
+          const targetType = track.dataset.trackType;
+
+          const allowedTypes = {
+            background: ["background"],
+            video: ["video"],
+            "video-overlay": ["video", "image"],
+            image: ["image"],
+            text: ["text"],
+            audio: ["audio"]
+          };
+
+          if (allowedTypes[targetType]?.includes(clip.type)) {
+            clip.trackName = targetType;
+
+            const content = track.querySelector(".track-content");
+
+            if (content) {
+              content.appendChild(element);
+            }
+          }
+        }
+
+        renderTimelineClip(clip);
+
+        if (isDraggingClip) {
+          document.getElementById("saveStatus").textContent =
+            "Clip moved";
+        }
+
+        isDraggingClip = false;
+      };
+
+      element.addEventListener("pointermove", move);
+      element.addEventListener("pointerup", finish);
+      element.addEventListener("pointercancel", finish);
+    };
+
+    element.onclick = () => {
+      selectTimelineItem(clip, element);
+    };
+  }
+
+  // ========================================
+  // DELETE SELECTED CLIP
+  // ========================================
+
+  document.getElementById("deleteBtn").addEventListener("click", () => {
+    if (!selectedTimelineClip) {
+      alert("Select a clip first.");
+      return;
+    }
+
+    const index = timelineEditor.clips.indexOf(
+      selectedTimelineClip
+    );
+
+    if (index !== -1) {
+      timelineEditor.clips.splice(index, 1);
+    }
+
+    getClipElement(selectedTimelineClip.id)?.remove();
+
+    selectedTimelineClip = null;
+    selectedTimelineElement = null;
+    timelineEditor.selectedClip = null;
+
+    document.getElementById("propertiesContent").innerHTML =
+      "<p>Select a clip to edit its properties.</p>";
+
+    document.getElementById("saveStatus").textContent =
+      "Clip deleted";
+  });
+
+  // ========================================
+  // SPLIT CLIP
+  // ========================================
+
+  document.getElementById("splitBtn").addEventListener("click", () => {
+    if (!selectedTimelineClip) {
+      alert("Select a clip to split.");
+      return;
+    }
+
+    const clip = selectedTimelineClip;
+
+    const duration = clip.duration ||
+      clip.item.duration ||
+      5;
+
+    const splitPosition = getCurrentTimelineTime();
+
+    const clipStart = clip.start || 0;
+    const clipEnd = clipStart + duration;
+
+    if (
+      splitPosition <= clipStart ||
+      splitPosition >= clipEnd
+    ) {
+      alert("Move the playhead inside the selected clip before splitting.");
+      return;
+    }
+
+    const firstDuration = splitPosition - clipStart;
+    const secondDuration = clipEnd - splitPosition;
+
+    clip.duration = firstDuration;
+
+    const secondClip = {
+      id: crypto.randomUUID(),
+      item: clip.item,
+      type: clip.type,
+      start: splitPosition,
+      duration: secondDuration
+    };
+
+    timelineEditor.clips.push(secondClip);
+
+    renderTimelineClip(clip);
+    renderTimelineClip(secondClip);
+
+    document.getElementById("saveStatus").textContent =
+      "Clip split successfully";
+
+    selectTimelineItem(
+      secondClip,
+      getClipElement(secondClip.id)
+    );
+  });
+
+  // ========================================
+  // PLAYHEAD
+  // ========================================
+
+  function getCurrentTimelineTime() {
+    const playhead = document.getElementById("playhead");
+    const timeline = document.getElementById("timelineScroll");
+
+    const trackLabelWidth = 135;
+
+    const position =
+      playhead.offsetLeft -
+      trackLabelWidth +
+      timeline.scrollLeft;
+
+    return Math.max(0, position / pixelsPerSecond);
+  }
+
+  function movePlayhead(seconds) {
+    const playhead = document.getElementById("playhead");
+
+    playhead.style.left =
+      (135 + seconds * pixelsPerSecond) + "px";
+
+    const video = document.getElementById("videoPreview");
+
+    if (video.src && Number.isFinite(video.duration)) {
+      video.currentTime = Math.min(seconds, video.duration);
+    }
+  }
+
+  document.getElementById("timelineScroll")
+    .addEventListener("click", event => {
+
+      if (event.target.closest(".timeline-clip")) return;
+
+      const rect = event.currentTarget.getBoundingClientRect();
+
+      const x = event.clientX - rect.left +
+        event.currentTarget.scrollLeft - 135;
+
+      if (x >= 0) {
+        movePlayhead(x / pixelsPerSecond);
+      }
+    });
+
+  // ========================================
+  // ADD EXTRA TRACKS
+  // ========================================
+
+  let extraTrackNumber = 3;
+
+  document.getElementById("addTrackBtn")
+    .addEventListener("click", () => {
+
+      const track = document.createElement("div");
+
+      track.className = "timeline-track";
+      track.dataset.trackType = "video-overlay";
+
+      const label = document.createElement("div");
+      label.className = "track-label";
+      label.textContent = "EXTRA TRACK " + extraTrackNumber++;
+
+      const content = document.createElement("div");
+      content.className = "track-content";
+
+      track.appendChild(label);
+      track.appendChild(content);
+
+      document.getElementById("timelineScroll")
+        .appendChild(track);
+
+      document.getElementById("saveStatus").textContent =
+        "New track added";
+    });
+
+  // ========================================
+  // TIMELINE ZOOM
+  // ========================================
+
+  const zoomInput = document.getElementById("timelineZoom");
+
+  function updateTimelineScale() {
+    pixelsPerSecond =
+      25 * Number(zoomInput.value) / 100;
+
+    timelineEditor.clips.forEach(renderTimelineClip);
+  }
+
+  zoomInput.addEventListener("input", updateTimelineScale);
+
+  document.getElementById("zoomInBtn").addEventListener("click", () => {
+    zoomInput.value = Math.min(200, Number(zoomInput.value) + 10);
+    updateTimelineScale();
+  });
+
+  document.getElementById("zoomOutBtn").addEventListener("click", () => {
+    zoomInput.value = Math.max(25, Number(zoomInput.value) - 10);
+    updateTimelineScale();
+  });
+
+  // ========================================
+  // TIME HELPERS
+  // ========================================
+
+  function formatTimelineTime(seconds) {
+    const minutes = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+
+    return (
+      String(minutes).padStart(2, "0") +
+      ":" +
+      String(secs).padStart(2, "0")
+    );
+  }
+
+  function escapeTimelineHTML(value) {
+    return String(value).replace(/[&<>"']/g, char => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#039;"
+    })[char]);
+  }
+
+  // ========================================
+  // INITIALIZE
+  // ========================================
+
+  document.addEventListener("DOMContentLoaded", () => {
+    timelineEditor.clips.forEach(renderTimelineClip);
+
+    console.log("IAN EDITORS timeline initialized.");
+  });
+
+  // Expose functions for other editor files.
+  window.IANTimeline = {
+    renderTimelineClip,
+    movePlayhead,
+    selectTimelineItem
+  };
+
+}
