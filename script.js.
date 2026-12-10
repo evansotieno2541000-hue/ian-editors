@@ -1,522 +1,314 @@
 
-(() => {
-  "use strict";
+<style>
+* {
+  box-sizing: border-box;
+}
 
-  const editor = window.IANEditor = {
-    media: [],
-    clips: [],
-    selectedClip: null,
-    background: null,
-    recording: false,
-    recordingStream: null,
-    recordingMode: null,
-    recordingChunks: [],
-    objectUrls: [],
-    recorder: null
-  };
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #101014;
+  color: white;
+  font-family: Arial, sans-serif;
+}
 
-  const $ = id => document.getElementById(id);
+.editor-workspace {
+  height: 100dvh;
+  width: 100vw;
+  display: grid;
+  grid-template-rows: 55px minmax(0, 1fr) 230px;
+  overflow: hidden;
+}
 
-  const elements = {
-    videoUpload: $("videoUpload"),
-    imageUpload: $("imageUpload"),
-    audioUpload: $("audioUpload"),
-    backgroundUpload: $("backgroundUpload"),
+.editor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 18px;
+  background: #19191f;
+  border-bottom: 1px solid #303039;
+}
 
-    mediaLibrary: $("mediaLibrary"),
+.editor-header h2 {
+  font-size: 18px;
+  color: #8b72ff;
+}
 
-    videoPreview: $("videoPreview"),
-    backgroundPreview: $("backgroundPreview"),
-    overlayLayer: $("overlayLayer"),
-    captionLayer: $("captionLayer"),
+.editor-main {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 240px;
+  overflow: hidden;
+}
 
-    captionText: $("captionText"),
-    captionColor: $("captionColor"),
-    captionSize: $("captionSize"),
-    addCaptionBtn: $("addCaptionBtn"),
+.editor-panel {
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+  background: #19191f;
+  overflow-y: auto;
+}
 
-    cameraBtn: $("cameraBtn"),
-    voiceBtn: $("voiceBtn"),
-    screenBtn: $("screenBtn"),
-    stopRecordingBtn: $("stopRecordingBtn"),
+.editor-panel h3 {
+  font-size: 14px;
+  margin-top: 4px;
+}
 
-    recordingModal: $("recordingModal"),
-    recordingPreview: $("recordingPreview"),
-    recordingMessage: $("recordingMessage"),
-    beginRecordingBtn: $("beginRecordingBtn"),
-    finishRecordingBtn: $("finishRecordingBtn"),
+.editor-panel button,
+.editor-header button {
+  background: #292932;
+  color: white;
+  border: 1px solid #41414c;
+  padding: 9px 12px;
+  margin: 4px 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
 
-    propertiesPanel: $("propertiesPanel"),
-    aspectRatio: $("aspectRatio"),
-    splitBtn: $("splitBtn")
-  };
+.editor-panel button:hover,
+.editor-header button:hover {
+  background: #5542b9;
+}
 
-  function createId() {
-    return "clip-" + Date.now() + "-" +
-      Math.random().toString(36).slice(2, 8);
+.media-button {
+  width: 100%;
+}
+
+.video-work-area {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: #0c0c10;
+  overflow: hidden;
+}
+
+.preview-heading {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  color: #aaa;
+  font-size: 13px;
+}
+
+.preview-stage {
+  position: relative;
+  width: min(100%, 900px);
+  height: min(100%, 560px);
+  aspect-ratio: 16 / 9;
+  background: #000;
+  overflow: hidden;
+  border: 1px solid #393943;
+  border-radius: 8px;
+}
+
+#videoPreview,
+#backgroundPreview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+#backgroundPreview {
+  object-fit: cover;
+  display: none;
+}
+
+#videoPreview {
+  z-index: 1;
+}
+
+#overlayLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+#overlayLayer > * {
+  pointer-events: auto;
+}
+
+.preview-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.timeline-area {
+  min-height: 0;
+  padding: 10px 14px;
+  background: #19191f;
+  border-top: 1px solid #393943;
+  overflow: auto;
+}
+
+.timeline-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.timeline-track {
+  min-width: 700px;
+  height: 42px;
+  margin: 6px 0;
+  padding: 5px;
+  background: #25252d;
+  border-radius: 5px;
+  border: 1px solid #393943;
+}
+
+.timeline-clip {
+  display: inline-flex;
+  align-items: center;
+  height: 29px;
+  padding: 0 12px;
+  margin-right: 5px;
+  background: #6651cf;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+@media (max-width: 800px) {
+  .editor-main {
+    grid-template-columns: 125px minmax(0, 1fr);
   }
 
-  function makeUrl(file) {
-    const url = URL.createObjectURL(file);
-    editor.objectUrls.push(url);
-    return url;
+  .properties-panel {
+    display: none;
   }
 
-  function addMedia(file, type) {
-    const item = {
-      id: createId(),
-      name: file.name,
-      type,
-      file,
-      url: makeUrl(file),
-      duration: 0
-    };
-
-    editor.media.push(item);
-
-    if (type === "video" || type === "audio") {
-      const media = document.createElement(
-        type === "video" ? "video" : "audio"
-      );
-
-      media.preload = "metadata";
-      media.src = item.url;
-
-      media.addEventListener("loadedmetadata", () => {
-        item.duration = Number.isFinite(media.duration)
-          ? media.duration
-          : 0;
-      }, { once: true });
-    }
-
-    renderMediaLibrary();
-
-    if (type === "video") {
-      addTimelineClip(item, "video");
-    } else if (type === "audio") {
-      addTimelineClip(item, "audio");
-    } else if (type === "image") {
-      addTimelineClip(item, "image");
-    }
-
-    return item;
+  .editor-workspace {
+    grid-template-rows: 50px minmax(0, 1fr) 190px;
   }
-
-  function renderMediaLibrary() {
-    const library = elements.mediaLibrary;
-    if (!library) return;
-
-    library.innerHTML = "";
-
-    editor.media.forEach(item => {
-      const card = document.createElement("div");
-      card.className = "media-item";
-      card.dataset.mediaId = item.id;
-
-      let preview = "";
-
-      if (item.type === "image") {
-        preview = `<img src="${item.url}" alt="">`;
-      } else if (item.type === "video") {
-        preview = `<video src="${item.url}" muted></video>`;
-      } else {
-        preview = `<div class="media-icon">♫ Audio</div>`;
-      }
-
-      card.innerHTML = `
-        ${preview}
-        <div class="media-name"></div>
-      `;
-
-      card.querySelector(".media-name").textContent = item.name;
-
-      card.addEventListener("click", () => selectMedia(item));
-
-      library.appendChild(card);
-    });
-  }
-
-  function selectMedia(item) {
-    if (item.type === "video") {
-      elements.videoPreview.src = item.url;
-      elements.videoPreview.load();
-      elements.videoPreview.style.display = "block";
-    }
-
-    if (item.type === "image") {
-      addImageOverlay(item);
-    }
-
-    if (item.type === "audio") {
-      previewAudio(item);
-    }
-  }
-
-  function addTimelineClip(item, type, extra = {}) {
-    const clip = {
-      id: createId(),
-      mediaId: item.id,
-      name: item.name,
-      type,
-      url: item.url,
-      start: 0,
-      duration: item.duration || 0,
-      trackName: extra.trackName || null,
-      ...extra
-    };
-
-    editor.clips.push(clip);
-
-    // timeline.js owns timeline rendering.
-    if (typeof window.renderTimeline === "function") {
-      window.renderTimeline();
-    }
-
-    return clip;
-  }
-
-  function addImageOverlay(item) {
-    const image = document.createElement("img");
-
-    image.src = item.url;
-    image.alt = item.name;
-    image.style.width = "30%";
-    image.style.left = "35%";
-    image.style.top = "35%";
-
-    image.draggable = false;
-
-    elements.overlayLayer.appendChild(image);
-
-    addTimelineClip(item, "image", {
-      trackName: "imageTrack"
-    });
-
-    makeDraggable(image);
-  }
-
-  function makeDraggable(element) {
-    let dragging = false;
-    let offsetX = 0;
-    let offsetY = 0;
-
-    element.addEventListener("pointerdown", event => {
-      dragging = true;
-
-      const rect = element.getBoundingClientRect();
-
-      offsetX = event.clientX - rect.left;
-      offsetY = event.clientY - rect.top;
-
-      element.setPointerCapture(event.pointerId);
-    });
-
-    element.addEventListener("pointermove", event => {
-      if (!dragging) return;
-
-      const stage = $("previewStage");
-      const rect = stage.getBoundingClientRect();
-
-      const x = event.clientX - rect.left - offsetX;
-      const y = event.clientY - rect.top - offsetY;
-
-      element.style.left = `${(x / rect.width) * 100}%`;
-      element.style.top = `${(y / rect.height) * 100}%`;
-    });
-
-    element.addEventListener("pointerup", () => {
-      dragging = false;
-    });
-
-    element.addEventListener("pointercancel", () => {
-      dragging = false;
-    });
-  }
-
-  function previewAudio(item) {
-    const audio = new Audio(item.url);
-
-    audio.play().catch(error => {
-      console.warn("Audio preview could not start:", error);
-    });
-  }
-
-  function setBackground(file) {
-    const item = {
-      id: createId(),
-      name: file.name,
-      type: "background",
-      file,
-      url: makeUrl(file)
-    };
-
-    editor.background = item;
-
-    elements.backgroundPreview.src = item.url;
-    elements.backgroundPreview.style.display = "block";
-
-    addTimelineClip(item, "background", {
-      trackName: "backgroundTrack"
-    });
-  }
-
-  function addCaption() {
-    const text = elements.captionText.value.trim();
-
-    if (!text) {
-      alert("Enter your caption first.");
-      return;
-    }
-
-    const caption = document.createElement("div");
-
-    caption.textContent = text;
-    caption.style.left = "50%";
-    caption.style.top = "80%";
-    caption.style.transform = "translate(-50%, -50%)";
-    caption.style.color = elements.captionColor.value;
-    caption.style.fontSize =
-      `${Number(elements.captionSize.value) || 32}px`;
-    caption.style.fontWeight = "bold";
-    caption.style.textAlign = "center";
-    caption.style.textShadow = "2px 2px 5px #000";
-    caption.style.cursor = "move";
-    caption.style.maxWidth = "90%";
-
-    elements.captionLayer.appendChild(caption);
-    makeDraggable(caption);
-
-    const item = {
-      id: createId(),
-      name: text,
-      type: "text",
-      duration: 5,
-      text,
-      color: elements.captionColor.value,
-      size: Number(elements.captionSize.value) || 32
-    };
-
-    editor.clips.push({
-      ...item,
-      start: 0,
-      trackName: "textTrack"
-    });
-
-    if (typeof window.renderTimeline === "function") {
-      window.renderTimeline();
-    }
-
-    elements.captionText.value = "";
-  }
-
-  function showRecordingModal(mode) {
-    editor.recordingMode = mode;
-
-    if (elements.recordingModal) {
-      elements.recordingModal.classList.add("show");
-    }
-
-    if (elements.recordingMessage) {
-      elements.recordingMessage.textContent =
-        "Allow the requested browser permission to continue.";
-    }
-  }
-
-  async function startRecording() {
-    const mode = editor.recordingMode;
-
-    if (!mode) {
-      alert("Choose a recording mode first.");
-      return;
-    }
-
-    try {
-      let stream;
-
-      if (mode === "camera") {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: true,
-          audio: true
-        });
-
-      } else if (mode === "voice") {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: true
-        });
-
-      } else if (mode === "screen") {
-        stream = await navigator.mediaDevices.getDisplayMedia({
-          video: true,
-          audio: true
-        });
-      }
-
-      editor.recordingStream = stream;
-      editor.recordingChunks = [];
-
-      if (mode === "camera" || mode === "screen") {
-        elements.recordingPreview.srcObject = stream;
-        elements.recordingPreview.style.display = "block";
-      } else {
-        elements.recordingPreview.style.display = "none";
-      }
-
-      const mimeType = [
-        "video/webm;codecs=vp9,opus",
-        "video/webm;codecs=vp8,opus",
-        "video/webm"
-      ].find(type => MediaRecorder.isTypeSupported(type));
-
-      editor.recorder = new MediaRecorder(
-        stream,
-        mimeType ? { mimeType } : undefined
-      );
-
-      editor.recorder.ondataavailable = event => {
-        if (event.data && event.data.size > 0) {
-          editor.recordingChunks.push(event.data);
-        }
-      };
-
-      editor.recorder.onstop = () => {
-        const blob = new Blob(editor.recordingChunks, {
-          type: editor.recorder.mimeType || "video/webm"
-        });
-
-        const extension = mode === "voice" ? "webm" : "webm";
-
-        const file = new File(
-          [blob],
-          `IAN-Recording-${Date.now()}.${extension}`,
-          { type: blob.type }
-        );
-
-        const mediaType = mode === "voice" ? "audio" : "video";
-
-        addMedia(file, mediaType);
-
-        stream.getTracks().forEach(track => track.stop());
-
-        editor.recordingStream = null;
-        editor.recording = false;
-
-        elements.recordingPreview.srcObject = null;
-
-        if (elements.recordingMessage) {
-          elements.recordingMessage.textContent =
-            "Recording added to your media library.";
-        }
-      };
-
-      editor.recorder.start();
-      editor.recording = true;
-
-      if (elements.recordingMessage) {
-        elements.recordingMessage.textContent = "Recording in progress...";
-      }
-
-      stream.getVideoTracks().forEach(track => {
-        track.addEventListener("ended", () => {
-          if (editor.recorder?.state === "recording") {
-            stopRecording();
-          }
-        }, { once: true });
-      });
-
-    } catch (error) {
-      console.error("Recording error:", error);
-
-      alert(
-        "Recording could not start. Check your browser permissions and try again."
-      );
-
-      if (editor.recordingStream) {
-        editor.recordingStream.getTracks().forEach(track => track.stop());
-      }
-
-      editor.recordingStream = null;
-      editor.recording = false;
-    }
-  }
-
-  function stopRecording() {
-    if (editor.recorder?.state === "recording") {
-      editor.recorder.stop();
-    }
-
-    if (elements.recordingModal) {
-      elements.recordingModal.classList.remove("show");
-    }
-  }
-
-  function bindUpload(input, type) {
-    if (!input) return;
-
-    input.addEventListener("change", event => {
-      const files = Array.from(event.target.files || []);
-
-      files.forEach(file => addMedia(file, type));
-
-      input.value = "";
-    });
-  }
-
-  bindUpload(elements.videoUpload, "video");
-  bindUpload(elements.imageUpload, "image");
-  bindUpload(elements.audioUpload, "audio");
-
-  if (elements.backgroundUpload) {
-    elements.backgroundUpload.addEventListener("change", event => {
-      const file = event.target.files?.[0];
-
-      if (file) setBackground(file);
-
-      event.target.value = "";
-    });
-  }
-
-  elements.addCaptionBtn?.addEventListener("click", addCaption);
-
-  elements.cameraBtn?.addEventListener("click", () => {
-    showRecordingModal("camera");
-  });
-
-  elements.voiceBtn?.addEventListener("click", () => {
-    showRecordingModal("voice");
-  });
-
-  elements.screenBtn?.addEventListener("click", () => {
-    showRecordingModal("screen");
-  });
-
-  elements.beginRecordingBtn?.addEventListener("click", startRecording);
-
-  elements.finishRecordingBtn?.addEventListener("click", stopRecording);
-
-  elements.stopRecordingBtn?.addEventListener("click", stopRecording);
-
-  elements.splitBtn?.addEventListener("click", () => {
-    if (typeof window.IANEditorTimeline?.split === "function") {
-      window.IANEditorTimeline.split();
-    } else {
-      alert("Timeline split is not available yet.");
-    }
-  });
-
-  elements.aspectRatio?.addEventListener("change", event => {
-    const stage = $("previewStage");
-
-    if (stage) {
-      stage.style.aspectRatio = event.target.value;
-    }
-  });
-
-  window.IANEditorMedia = {
-    add: addMedia,
-    select: selectMedia,
-    addCaption,
-    setBackground,
-    stopRecording
-  };
-
-})();
+}
+</style>
+
+<div class="editor-workspace">
+
+  <header class="editor-header">
+    <h2>IAN EDITORS</h2>
+    <div>
+      <button id="undoBtn">Undo</button>
+      <button id="redoBtn">Redo</button>
+      <button id="exportBtn">Export</button>
+    </div>
+  </header>
+
+  <main class="editor-main">
+
+    <aside class="editor-panel">
+      <h3>Media Library</h3>
+
+      <button class="media-button"
+        onclick="document.getElementById('videoUpload').click()">
+        + Import Video
+      </button>
+
+      <input id="videoUpload" type="file"
+        accept="video/*" multiple hidden>
+
+      <button class="media-button"
+        onclick="document.getElementById('imageUpload').click()">
+        + Import Image
+      </button>
+
+      <input id="imageUpload" type="file"
+        accept="image/*" multiple hidden>
+
+      <button class="media-button"
+        onclick="document.getElementById('audioUpload').click()">
+        + Import Audio
+      </button>
+
+      <input id="audioUpload" type="file"
+        accept="audio/*" multiple hidden>
+
+      <button class="media-button"
+        onclick="document.getElementById('backgroundUpload').click()">
+        + Background
+      </button>
+
+      <input id="backgroundUpload" type="file"
+        accept="image/*" hidden>
+
+      <div id="mediaLibrary"></div>
+    </aside>
+
+    <section class="video-work-area">
+
+      <div class="preview-heading">
+        <span>VIDEO PREVIEW</span>
+        <span>16:9</span>
+      </div>
+
+      <div class="preview-stage">
+        <img id="backgroundPreview" alt="Video background">
+
+        <video id="videoPreview"
+          playsinline></video>
+
+        <div id="overlayLayer"></div>
+      </div>
+
+      <div class="preview-controls">
+        <button id="playBtn">▶ Play</button>
+        <button id="pauseBtn">Ⅱ Pause</button>
+        <button id="stopBtn">■ Stop</button>
+        <span id="currentTime">00:00</span>
+      </div>
+
+    </section>
+
+    <aside class="editor-panel properties-panel">
+      <h3>Editing Tools</h3>
+      <button class="media-button" id="addTextBtn">Add Text</button>
+      <button class="media-button" id="splitBtn">Split Clip</button>
+      <button class="media-button" id="cropBtn">Crop</button>
+      <button class="media-button" id="effectsBtn">Effects</button>
+      <button class="media-button" id="filterBtn">Filters</button>
+      <button class="media-button" id="speedBtn">Speed</button>
+      <button class="media-button" id="recordBtn">Record</button>
+      <div id="propertiesPanel"></div>
+    </aside>
+
+  </main>
+
+  <section class="timeline-area">
+    <div class="timeline-toolbar">
+      <strong>Editing Timeline</strong>
+      <span>Tracks</span>
+    </div>
+
+    <div id="timelineRuler"></div>
+    <div id="timelineTracks">
+      <div class="timeline-track" id="videoTrack">
+        Video Track
+      </div>
+
+      <div class="timeline-track" id="backgroundTrack">
+        Background Track
+      </div>
+
+      <div class="timeline-track" id="audioTrack">
+        Audio Track
+      </div>
+
+      <div class="timeline-track" id="textTrack">
+        Text Track
+      </div>
+    </div>
+  </section>
+
+</div>
