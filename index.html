@@ -1,0 +1,303 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#090a10">
+  <title>IAN EDITORS - Online Video Studio</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+<div class="editor">
+
+  <!-- HEADER -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">IE</div>
+      <div>
+        <h1>IAN EDITORS</h1>
+        <span>Professional Video Studio</span>
+      </div>
+    </div>
+
+    <input id="projectName" type="text" value="Untitled Project"
+      aria-label="Project name">
+
+    <div class="top-actions">
+      <span id="saveStatus">Ready to edit</span>
+      <button id="saveBtn">Save Project</button>
+      <button id="exportBtn" class="primary-btn">Export Video</button>
+    </div>
+  </header>
+
+  <!-- WORKSPACE -->
+  <main class="workspace">
+
+    <!-- TOOLS -->
+    <aside class="sidebar">
+      <button class="tool-btn active" data-panel="media">▣ Media</button>
+      <button class="tool-btn" data-panel="background">▧ Background</button>
+      <button class="tool-btn" data-panel="audio">♫ Audio</button>
+      <button class="tool-btn" data-panel="text">T Text</button>
+      <button class="tool-btn" data-panel="effects">✧ Effects</button>
+      <button class="tool-btn" data-panel="filters">◐ Filters</button>
+    </aside>
+
+    <!-- MEDIA LIBRARY -->
+    <section class="asset-panel">
+      <div class="panel-heading">
+        <h2>Media Library</h2>
+        <p>Import files from your device</p>
+      </div>
+
+      <div class="upload-buttons">
+        <label class="upload-btn">
+          + Add Video
+          <input type="file" id="videoUpload" accept="video/*" multiple hidden>
+        </label>
+
+        <label class="upload-btn">
+          + Add Pictures
+          <input type="file" id="imageUpload" accept="image/*" multiple hidden>
+        </label>
+
+        <label class="upload-btn">
+          + Add Audio
+          <input type="file" id="audioUpload" accept="audio/*" multiple hidden>
+        </label>
+
+        <label class="upload-btn">
+          + Background Picture
+          <input type="file" id="backgroundUpload" accept="image/*" hidden>
+        </label>
+      </div>
+
+      <div class="recording-tools">
+        <h3>Recording Studio</h3>
+        <button id="cameraBtn">● Record Video</button>
+        <button id="voiceBtn">🎙 Record Voice</button>
+        <button id="screenBtn">▣ Record Screen</button>
+        <button id="stopRecordingBtn" disabled>■ Stop Recording</button>
+        <p id="recordingStatus">No active recording</p>
+      </div>
+
+      <div class="asset-list" id="mediaLibrary">
+        <div class="empty-library">
+          <h3>Your media appears here</h3>
+          <p>Upload videos, pictures and audio to start.</p>
+        </div>
+      </div>
+
+      <div class="caption-tools">
+        <h3>Caption Editor</h3>
+
+        <textarea id="captionText"
+          placeholder="Write your caption here..."></textarea>
+
+        <label for="captionColor">Caption color</label>
+        <input type="color" id="captionColor" value="#ffffff">
+
+        <label for="captionSize">Caption size</label>
+        <input type="range" id="captionSize" min="12" max="90" value="36">
+
+        <button id="addCaptionBtn">+ Add Caption</button>
+      </div>
+    </section>
+
+    <!-- VIDEO PREVIEW -->
+    <section class="preview-area">
+      <div class="preview-header">
+        <h2>Video Preview</h2>
+        <span id="previewResolution">1920 × 1080</span>
+      </div>
+
+      <div class="preview-stage" id="previewStage">
+
+        <img id="backgroundPreview" alt="Video background">
+
+        <video id="videoPreview" playsinline></video>
+
+        <div id="overlayLayer" class="overlay-layer"></div>
+
+        <div id="captionLayer" class="caption-layer"></div>
+
+        <div class="preview-placeholder" id="previewPlaceholder">
+          <div class="play-symbol">▶</div>
+          <h3>IAN EDITORS</h3>
+          <p>Upload your media to begin editing</p>
+        </div>
+
+      </div>
+
+      <div class="playback-controls">
+        <button id="goStartBtn">|◀</button>
+        <button id="playBtn">▶</button>
+        <button id="goEndBtn">▶|</button>
+
+        <span id="currentTime">00:00</span>
+        <span>/</span>
+        <span id="totalTime">00:00</span>
+      </div>
+
+      <div class="preview-options">
+        <label for="aspectRatio">Video size</label>
+        <select id="aspectRatio">
+          <option value="16:9">16:9 Landscape</option>
+          <option value="9:16">9:16 Portrait</option>
+          <option value="1:1">1:1 Square</option>
+          <option value="4:5">4:5 Social Media</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- PROPERTIES -->
+    <aside class="properties-panel">
+      <div class="panel-heading">
+        <h2>Properties</h2>
+        <p>Customize your selected layer</p>
+      </div>
+
+      <div id="propertiesContent">
+        <p>Select a video, picture, audio or caption to edit it.</p>
+      </div>
+    </aside>
+
+  </main>
+
+  <!-- TIMELINE -->
+  <section class="timeline-section">
+
+    <div class="timeline-toolbar">
+      <h2>Editing Timeline</h2>
+
+      <div class="timeline-actions">
+        <button id="undoBtn">↶ Undo</button>
+        <button id="redoBtn">↷ Redo</button>
+        <button id="splitBtn">✂ Split</button>
+        <button id="deleteBtn">Delete</button>
+        <button id="addTrackBtn">+ Add Track</button>
+        <button id="zoomOutBtn">−</button>
+        <input type="range" id="timelineZoom"
+          min="25" max="200" value="100">
+        <button id="zoomInBtn">+</button>
+      </div>
+    </div>
+
+    <div class="timeline-scroll" id="timelineScroll">
+
+      <div class="timeline-ruler" id="timelineRuler">
+        <div class="track-label">TIME</div>
+        <div class="ruler-markers">
+          <span>00:00</span>
+          <span>00:05</span>
+          <span>00:10</span>
+          <span>00:15</span>
+          <span>00:20</span>
+          <span>00:25</span>
+          <span>00:30</span>
+        </div>
+      </div>
+
+      <div class="timeline-track" data-track-type="background">
+        <div class="track-label">▧ BACKGROUND</div>
+        <div class="track-content" id="backgroundTrack"></div>
+      </div>
+
+      <div class="timeline-track" data-track-type="video">
+        <div class="track-label">▣ MAIN VIDEO</div>
+        <div class="track-content" id="videoTrack"></div>
+      </div>
+
+      <div class="timeline-track" data-track-type="video-overlay">
+        <div class="track-label">▤ VIDEO OVERLAY</div>
+        <div class="track-content" id="videoOverlayTrack"></div>
+      </div>
+
+      <div class="timeline-track" data-track-type="image">
+        <div class="track-label">▧ IMAGE OVERLAY</div>
+        <div class="track-content" id="imageTrack"></div>
+      </div>
+
+      <div class="timeline-track" data-track-type="text">
+        <div class="track-label">T CAPTIONS</div>
+        <div class="track-content" id="textTrack"></div>
+      </div>
+
+      <div class="timeline-track" data-track-type="audio">
+        <div class="track-label">♫ AUDIO 1</div>
+        <div class="track-content" id="audioTrack"></div>
+      </div>
+
+      <div class="timeline-track" data-track-type="audio">
+        <div class="track-label">♫ AUDIO 2</div>
+        <div class="track-content" id="audioTrack2"></div>
+      </div>
+
+      <div class="playhead" id="playhead"></div>
+
+    </div>
+  </section>
+
+</div>
+
+<!-- EXPORT MODAL -->
+<div class="modal" id="exportModal">
+  <div class="modal-content">
+
+    <button class="modal-close" id="closeExportBtn">×</button>
+
+    <h2>Export Your Video</h2>
+    <p>Save your finished creation to your device.</p>
+
+    <label for="exportResolution">Resolution</label>
+    <select id="exportResolution">
+      <option value="720">720p HD</option>
+      <option value="1080" selected>1080p Full HD</option>
+      <option value="2160">4K Ultra HD</option>
+    </select>
+
+    <label for="exportFormat">Video Format</label>
+    <select id="exportFormat">
+      <option value="webm">WebM</option>
+      <option value="mp4">MP4 (if supported)</option>
+    </select>
+
+    <label for="exportQuality">Quality</label>
+    <select id="exportQuality">
+      <option value="high">High Quality</option>
+      <option value="medium">Medium Quality</option>
+      <option value="low">Smaller File</option>
+    </select>
+
+    <button id="startExportBtn" class="primary-btn">
+      Export and Save Video
+    </button>
+
+    <progress id="exportProgress" value="0" max="100"></progress>
+    <p id="exportStatus">Ready to export</p>
+
+  </div>
+</div>
+
+<!-- RECORDING PREVIEW MODAL -->
+<div class="modal" id="recordingModal">
+  <div class="modal-content">
+    <button class="modal-close" id="closeRecordingBtn">×</button>
+    <h2>Recording Studio</h2>
+    <video id="recordingPreview" autoplay muted playsinline></video>
+    <p id="recordingMessage">Allow camera or microphone access when asked.</p>
+    <button id="beginRecordingBtn" class="primary-btn">Start Recording</button>
+    <button id="finishRecordingBtn" disabled>Stop Recording</button>
+  </div>
+</div>
+
+<!-- JAVASCRIPT -->
+<script src="script.js"></script>
+<script src="timeline.js"></script>
+<script src="export.js"></script>
+
+</body>
+</html>
