@@ -1,28 +1,53 @@
-
 (() => {
+  "use strict";
+
   const editor = window.IANEditor || (window.IANEditor = {});
 
-  const SNAP_DISTANCE = 0.25; // seconds
-  let snappingEnabled = true;
+  let snapDistance = 0.25; // seconds
+  let snappingEnabled =
+    typeof editor.snappingEnabled === "boolean" ? editor.snappingEnabled : true;
+  editor.snappingEnabled = snappingEnabled;
+
+  function getPlayheadTime() {
+    if (typeof window.IANEditorPlayback?.getTime === "function") {
+      const t = Number(window.IANEditorPlayback.getTime());
+      if (Number.isFinite(t)) return Math.max(0, t);
+    }
+    if (typeof window.IANEditorTimeline?.getCurrentTime === "function") {
+      const t = Number(window.IANEditorTimeline.getCurrentTime());
+      if (Number.isFinite(t)) return Math.max(0, t);
+    }
+    const video = document.getElementById("videoPreview");
+    return video && Number.isFinite(video.currentTime)
+      ? Math.max(0, video.currentTime)
+      : null;
+  }
 
   function getSnapPoints(excludeId) {
     const points = [0];
 
-    (editor.clips || []).forEach(clip => {
-      if (clip.id === excludeId) return;
+    const playhead = getPlayheadTime();
+    if (playhead !== null) {
+      points.push(playhead);
+    }
+
+    (Array.isArray(editor.clips) ? editor.clips : []).forEach(clip => {
+      if (!clip || clip.id === excludeId) return;
 
       const start = Number(clip.start) || 0;
-      const duration = Number(clip.duration) || 0;
+      const duration = Math.max(0, Number(clip.duration) || 0);
 
       points.push(start);
       points.push(start + duration);
     });
 
-    (editor.markers || []).forEach(marker => {
-      points.push(Number(marker.time) || 0);
+    (Array.isArray(editor.markers) ? editor.markers : []).forEach(marker => {
+      if (marker && Number.isFinite(Number(marker.time))) {
+        points.push(Number(marker.time));
+      }
     });
 
-    return [...new Set(points)];
+    return [...new Set(points.filter(p => Number.isFinite(p) && p >= 0))];
   }
 
   function snapTime(time, excludeId) {
@@ -32,7 +57,7 @@
 
     const points = getSnapPoints(excludeId);
     let closest = value;
-    let smallestDifference = SNAP_DISTANCE;
+    let smallestDifference = snapDistance;
 
     for (const point of points) {
       const difference = Math.abs(value - point);
@@ -43,34 +68,79 @@
       }
     }
 
-    return closest;
+    return Math.round(closest * 1000) / 1000;
   }
 
-  function snapClip(clip) {
+  function snapClip(clip, recordHistory = false) {
     if (!clip) return null;
 
-    const snapped = snapTime(clip.start, clip.id);
-    clip.start = snapped;
+    const originalStart = Math.max(0, Number(clip.start) || 0);
+    const duration = Math.max(0, Number(clip.duration) || 0);
 
-    return snapped;
-  }
+    if (!snappingEnabled) {
+      clip.start = originalStart;
+      return originalStart;
+    }
 
-  function setEnabled(enabled) {
-    snappingEnabled = Boolean(enabled);
-    updateButton();
+    const points = getSnapPoints(clip.id);
+    let bestStart = originalStart;
+    let smallestDiff = snapDistance;
+
+    // Check start edge against snap points
+    for (const point of points) {
+      const diff = Math.abs(originalStart - point);
+      if (diff <= smallestDiff) {
+        smallestDiff = diff;
+        bestStart = point;
+      }
+    }
+
+    // Also check end edge against snap points if clip has duration
+    if (duration > 0) {
+      const currentEnd = originalStart + duration;
+      for (const point of points) {
+        const candidateStart = point - duration;
+        if (candidateStart < 0) continue;
+
+        const diff = Math.abs(currentEnd - point);
+        if (diff <= smallestDiff) {
+          smallestDiff = diff;
+          bestStart = candidateStart;
+        }
+      }
+    }
+
+    const snappedStart = Math.round(Math.max(0, bestStart) * 1000) / 1000;
+    const changed = snappedStart !== originalStart;
+    clip.start = snappedStart;
+
+    if (changed && recordHistory) {
+      window.IANEditorHistory?.record?.();
+    }
+
+    return snappedStart;
   }
 
   function updateButton() {
     const button = document.getElementById("ianSnapToggle");
     if (!button) return;
 
-    button.textContent = snappingEnabled
-      ? "Snapping: ON"
-      : "Snapping: OFF";
+    button.textContent = snappingEnabled ? "Snapping: ON" : "Snapping: OFF";
+    button.style.background = snappingEnabled ? "#27bd89" : "#3a3d4b";
+    button.style.color = snappingEnabled ? "#111111" : "#f5f6fa";
+  }
 
-    button.style.background = snappingEnabled
-      ? "#27bd89"
-      : "#444";
+  function setEnabled(enabled) {
+    snappingEnabled = Boolean(enabled);
+    editor.snappingEnabled = snappingEnabled;
+    updateButton();
+  }
+
+  function setThreshold(seconds) {
+    const val = Number(seconds);
+    if (Number.isFinite(val) && val >= 0) {
+      snapDistance = val;
+    }
   }
 
   function createControls() {
@@ -91,8 +161,8 @@
     button.style.cssText = `
       border:0;
       padding:7px 12px;
-      border-radius:5px;
-      color:#111;
+      border-radius:6px;
+      font-weight:600;
       cursor:pointer;
     `;
 
@@ -116,7 +186,9 @@
     snapTime,
     snapClip,
     setEnabled,
+    setThreshold,
     isEnabled: () => snappingEnabled,
+    getThreshold: () => snapDistance,
     getSnapPoints
   };
 
