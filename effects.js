@@ -1,8 +1,9 @@
-
 (() => {
+  "use strict";
+
   const editor = window.IANEditor || (window.IANEditor = {});
 
-  const defaults = {
+  const defaults = Object.freeze({
     brightness: 100,
     contrast: 100,
     saturation: 100,
@@ -10,7 +11,7 @@
     grayscale: 0,
     sepia: 0,
     hue: 0
-  };
+  });
 
   editor.effects = { ...defaults };
 
@@ -49,15 +50,17 @@
     }
   };
 
-  const stage = document.getElementById("previewStage");
-  const rightPanel = document.querySelector(".right-panel");
+  const rightPanel =
+    document.querySelector(".properties-panel") ||
+    document.querySelector(".right-panel") ||
+    document.querySelectorAll("aside.editor-panel")[1] ||
+    null;
 
-  if (!stage || !rightPanel) {
-    console.warn("IAN Effects: Preview stage or right panel not found.");
+  if (!rightPanel) {
+    console.warn("IAN Effects: Right panel not found.");
     return;
   }
 
-  // Avoid creating the panel twice.
   if (document.getElementById("ianEffectsPanel")) return;
 
   const panel = document.createElement("section");
@@ -65,36 +68,36 @@
 
   panel.style.cssText = `
     margin-top: 18px;
-    padding: 16px;
+    padding: 14px;
     background: #202027;
     border: 1px solid #383842;
-    border-radius: 12px;
-    color: white;
+    border-radius: 10px;
+    color: #ffffff;
   `;
 
   panel.innerHTML = `
-    <h3 style="margin:0 0 14px;font-size:16px;">
+    <h3 style="margin:0 0 12px;font-size:15px;">
       Video Effects
     </h3>
 
-    <label style="display:block;margin-bottom:7px;font-size:12px;color:#aaa;">
+    <label for="ianEffectPreset" style="display:block;margin-bottom:6px;font-size:12px;color:#b4b4c2;">
       Filter Preset
     </label>
 
     <select id="ianEffectPreset"
-      style="width:100%;padding:10px;background:#30303a;color:white;border:1px solid #444;border-radius:7px;margin-bottom:18px;">
-      <option>Original</option>
-      <option>Cinematic</option>
-      <option>Vintage</option>
-      <option>Black & White</option>
-      <option>Warm</option>
-      <option>Cool</option>
+      style="width:100%;padding:8px;background:#30303a;color:#ffffff;border:1px solid #444;border-radius:7px;margin-bottom:14px;">
+      <option value="Original">Original</option>
+      <option value="Cinematic">Cinematic</option>
+      <option value="Vintage">Vintage</option>
+      <option value="Black & White">Black & White</option>
+      <option value="Warm">Warm</option>
+      <option value="Cool">Cool</option>
     </select>
 
     <div id="ianEffectControls"></div>
 
-    <button id="ianResetEffects"
-      style="width:100%;padding:10px;margin-top:15px;background:#34343f;color:white;border:1px solid #555;border-radius:7px;cursor:pointer;">
+    <button id="ianResetEffects" type="button"
+      style="width:100%;padding:9px;margin-top:10px;background:#34343f;color:#ffffff;border:1px solid #555;border-radius:7px;cursor:pointer;">
       Reset Effects
     </button>
   `;
@@ -102,6 +105,8 @@
   rightPanel.appendChild(panel);
 
   const controls = document.getElementById("ianEffectControls");
+  const presetSelect = document.getElementById("ianEffectPreset");
+  const resetBtn = document.getElementById("ianResetEffects");
 
   const settings = [
     { key: "brightness", label: "Brightness", min: 0, max: 200, unit: "%" },
@@ -113,94 +118,118 @@
     { key: "hue", label: "Hue Rotation", min: 0, max: 360, unit: "°" }
   ];
 
+  const sliderMap = new Map();
+
+  function buildFilterString(eff) {
+    const e = { ...defaults, ...eff };
+    return [
+      `brightness(${Number(e.brightness) || 100}%)`,
+      `contrast(${Number(e.contrast) || 100}%)`,
+      `saturate(${Number(e.saturation) || 100}%)`,
+      `blur(${Number(e.blur) || 0}px)`,
+      `grayscale(${Number(e.grayscale) || 0}%)`,
+      `sepia(${Number(e.sepia) || 0}%)`,
+      `hue-rotate(${Number(e.hue) || 0}deg)`
+    ].join(" ");
+  }
+
+  function applyEffects() {
+    const filterStr = buildFilterString(editor.effects);
+    editor.cssFilter = filterStr;
+
+    const videoEl = document.getElementById("videoPreview");
+    const bgEl = document.getElementById("backgroundPreview");
+
+    if (videoEl) {
+      videoEl.style.filter = filterStr;
+    }
+    if (bgEl) {
+      bgEl.style.filter = filterStr;
+    }
+  }
+
   settings.forEach(setting => {
     const wrapper = document.createElement("div");
-    wrapper.style.cssText = "margin-bottom:15px;";
+    wrapper.style.cssText = "margin-bottom:12px;";
 
     const heading = document.createElement("div");
     heading.style.cssText =
-      "display:flex;justify-content:space-between;margin-bottom:6px;font-size:12px;";
+      "display:flex;justify-content:space-between;margin-bottom:4px;font-size:12px;";
 
     const label = document.createElement("label");
     label.textContent = setting.label;
 
     const value = document.createElement("span");
     value.id = `ianValue_${setting.key}`;
-    value.style.color = "#aaa";
+    value.style.color = "#b4b4c2";
+    value.textContent = `${defaults[setting.key]}${setting.unit}`;
 
     heading.append(label, value);
 
     const slider = document.createElement("input");
     slider.type = "range";
-    slider.min = setting.min;
-    slider.max = setting.max;
-    slider.step = 1;
-    slider.value = defaults[setting.key];
+    slider.min = String(setting.min);
+    slider.max = String(setting.max);
+    slider.step = "1";
+    slider.value = String(defaults[setting.key]);
     slider.style.width = "100%";
     slider.style.cursor = "pointer";
 
     slider.addEventListener("input", () => {
-      editor.effects[setting.key] = Number(slider.value);
-      value.textContent = `${slider.value}${setting.unit}`;
+      const numVal = Number(slider.value);
+      editor.effects[setting.key] = numVal;
+      value.textContent = `${numVal}${setting.unit}`;
       applyEffects();
-      document.getElementById("ianEffectPreset").value = "Original";
     });
+
+    slider.addEventListener("change", () => {
+      window.IANEditorHistory?.record?.();
+    });
+
+    sliderMap.set(setting.key, { slider, output: value, unit: setting.unit });
 
     wrapper.append(heading, slider);
     controls.appendChild(wrapper);
-
-    value.textContent = `${slider.value}${setting.unit}`;
   });
 
-  function applyEffects() {
-    const e = editor.effects;
-
-    stage.style.filter = [
-      `brightness(${e.brightness}%)`,
-      `contrast(${e.contrast}%)`,
-      `saturate(${e.saturation}%)`,
-      `blur(${e.blur}px)`,
-      `grayscale(${e.grayscale}%)`,
-      `sepia(${e.sepia}%)`,
-      `hue-rotate(${e.hue}deg)`
-    ].join(" ");
-  }
-
-  function setEffects(values) {
+  function setEffects(values, recordHistory = false) {
     editor.effects = { ...defaults, ...values };
 
     settings.forEach(setting => {
-      const slider = controls.querySelector(
-        `input[type="range"]:nth-of-type(${settings.indexOf(setting) + 1})`
-      );
-
-      if (slider) {
-        slider.value = editor.effects[setting.key];
-      }
-
-      const value = document.getElementById(`ianValue_${setting.key}`);
-      if (value) {
-        value.textContent =
-          `${editor.effects[setting.key]}${setting.unit}`;
+      const entry = sliderMap.get(setting.key);
+      const val = Number(editor.effects[setting.key]) || 0;
+      if (entry) {
+        entry.slider.value = String(val);
+        entry.output.textContent = `${val}${setting.unit}`;
       }
     });
 
     applyEffects();
+
+    if (recordHistory) {
+      window.IANEditorHistory?.record?.();
+    }
   }
 
-  document.getElementById("ianEffectPreset").addEventListener("change", event => {
+  presetSelect.addEventListener("change", event => {
     const preset = presets[event.target.value];
-    if (preset) setEffects(preset);
+    if (preset) {
+      setEffects(preset, true);
+    }
   });
 
-  document.getElementById("ianResetEffects").addEventListener("click", () => {
-    document.getElementById("ianEffectPreset").value = "Original";
-    setEffects(defaults);
+  resetBtn.addEventListener("click", () => {
+    presetSelect.value = "Original";
+    setEffects(defaults, true);
   });
 
   window.IANEditorEffects = {
-    set: setEffects,
-    reset: () => setEffects(defaults),
+    set: vals => setEffects(vals, false),
+    reset: () => {
+      presetSelect.value = "Original";
+      setEffects(defaults, true);
+    },
+    getCssFilterString: () => buildFilterString(editor.effects),
     presets
   };
 
