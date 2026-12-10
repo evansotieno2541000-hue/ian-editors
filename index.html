@@ -5,15 +5,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#101014">
-
   <title>IAN EDITORS | Online Video Editor</title>
-
   <link rel="stylesheet" href="style.css">
 
   <style>
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
     body {
       margin: 0;
@@ -22,13 +18,8 @@
       font-family: Arial, sans-serif;
     }
 
-    button, input, select, textarea {
-      font: inherit;
-    }
-
-    button {
-      cursor: pointer;
-    }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
 
     .app-header {
       height: 62px;
@@ -47,9 +38,7 @@
       color: #fff;
     }
 
-    .brand span {
-      color: #8b5cf6;
-    }
+    .brand span { color: #8b5cf6; }
 
     .header-actions {
       display: flex;
@@ -65,9 +54,7 @@
       background: #30303a;
     }
 
-    .primary-button {
-      background: #7651ed;
-    }
+    .primary-button { background: #7651ed; }
 
     .editor-layout {
       display: grid;
@@ -113,13 +100,8 @@
       font-size: 12px;
     }
 
-    .upload-button:hover {
-      border-color: #8b5cf6;
-    }
-
-    .hidden-input {
-      display: none;
-    }
+    .upload-button:hover { border-color: #8b5cf6; }
+    .hidden-input { display: none; }
 
     .media-library {
       margin-top: 16px;
@@ -212,10 +194,7 @@
       pointer-events: none;
     }
 
-    #captionLayer > * {
-      position: absolute;
-      pointer-events: auto;
-    }
+    #captionLayer > * { position: absolute; pointer-events: auto; }
 
     .preview-controls {
       width: 100%;
@@ -227,9 +206,7 @@
       padding: 14px 0;
     }
 
-    .properties-field {
-      margin-bottom: 13px;
-    }
+    .properties-field { margin-bottom: 13px; }
 
     .properties-field label {
       display: block;
@@ -346,25 +323,11 @@
       cursor: pointer;
     }
 
-    .timeline-clip.video {
-      background: #3265a5;
-    }
-
-    .timeline-clip.image {
-      background: #8656c8;
-    }
-
-    .timeline-clip.audio {
-      background: #258b69;
-    }
-
-    .timeline-clip.text {
-      background: #ae7831;
-    }
-
-    .timeline-clip.background {
-      background: #526b88;
-    }
+    .timeline-clip.video { background: #3265a5; }
+    .timeline-clip.image { background: #8656c8; }
+    .timeline-clip.audio { background: #258b69; }
+    .timeline-clip.text { background: #ae7831; }
+    .timeline-clip.background { background: #526b88; }
 
     .modal {
       display: none;
@@ -377,9 +340,7 @@
       background: rgba(0,0,0,.75);
     }
 
-    .modal.show {
-      display: flex;
-    }
+    .modal.show { display: flex; }
 
     .modal-content {
       width: 100%;
@@ -390,9 +351,7 @@
       border-radius: 12px;
     }
 
-    .modal-content h2 {
-      margin-top: 0;
-    }
+    .modal-content h2 { margin-top: 0; }
 
     .modal-actions {
       display: flex;
@@ -409,9 +368,7 @@
     }
 
     @media (max-width: 950px) {
-      .editor-layout {
-        grid-template-columns: 220px minmax(0, 1fr);
-      }
+      .editor-layout { grid-template-columns: 220px minmax(0, 1fr); }
 
       .right-panel {
         grid-column: 1 / -1;
@@ -421,13 +378,8 @@
     }
 
     @media (max-width: 600px) {
-      .app-header {
-        padding: 0 10px;
-      }
-
-      .brand {
-        font-size: 16px;
-      }
+      .app-header { padding: 0 10px; }
+      .brand { font-size: 16px; }
 
       .app-button {
         padding: 8px;
@@ -444,13 +396,8 @@
         border-bottom: 1px solid #303039;
       }
 
-      .preview-panel {
-        padding: 12px;
-      }
-
-      .timeline-section {
-        padding: 8px;
-      }
+      .preview-panel { padding: 12px; }
+      .timeline-section { padding: 8px; }
     }
   </style>
 </head>
@@ -459,18 +406,13 @@
 
 <header class="app-header">
   <div class="brand">IAN <span>EDITORS</span></div>
-
   <div class="header-actions">
     <button class="app-button" id="saveBtn">Save</button>
-
-    <button class="app-button primary-button" id="exportBtn">
-      Export
-    </button>
+    <button class="app-button primary-button" id="exportBtn">Export</button>
   </div>
 </header>
 
 <main>
-
   <section class="editor-layout">
 
     <!-- LEFT MEDIA PANEL -->
@@ -478,100 +420,66 @@
       <h2>Media Library</h2>
 
       <div class="upload-grid">
-
         <label class="upload-button">
           + Video
-          <input class="hidden-input" id="videoUpload"
-                 type="file" accept="video/*" multiple>
+          <input class="hidden-input" id="videoUpload" type="file" accept="video/*" multiple>
         </label>
 
         <label class="upload-button">
           + Image
-          <input class="hidden-input" id="imageUpload"
-                 type="file" accept="image/*" multiple>
+          <input class="hidden-input" id="imageUpload" type="file" accept="image/*" multiple>
         </label>
 
         <label class="upload-button">
           + Audio
-          <input class="hidden-input" id="audioUpload"
-                 type="file" accept="audio/*" multiple>
+          <input class="hidden-input" id="audioUpload" type="file" accept="audio/*" multiple>
         </label>
 
         <label class="upload-button">
           + Background
-          <input class="hidden-input" id="backgroundUpload"
-                 type="file" accept="image/*">
+          <input class="hidden-input" id="backgroundUpload" type="file" accept="image/*">
         </label>
-
       </div>
 
       <div class="media-library" id="mediaLibrary"></div>
 
       <h3>Recording Studio</h3>
-
       <div class="recording-controls">
         <button class="app-button" id="cameraBtn">Camera</button>
         <button class="app-button" id="voiceBtn">Voice</button>
         <button class="app-button" id="screenBtn">Screen</button>
         <button class="app-button" id="stopRecordingBtn">Stop</button>
       </div>
-
     </aside>
 
     <!-- CENTER PREVIEW -->
     <section class="preview-panel">
-
-      <div class="preview-heading">
-        Video Preview
-      </div>
+      <div class="preview-heading">Video Preview</div>
 
       <div id="previewStage">
-
         <img id="backgroundPreview" alt="Custom background">
-
-        <video
-          id="videoPreview"
-          playsinline
-          preload="metadata"
-        ></video>
-
+        <video id="videoPreview" playsinline preload="metadata"></video>
         <div id="overlayLayer"></div>
-
         <div id="captionLayer"></div>
-
       </div>
 
       <div class="preview-controls">
-
-        <button class="app-button" id="playBtn">
-          Play
-        </button>
-
-        <button class="app-button" id="pauseBtn"
-                style="display:none">
-          Pause
-        </button>
-
+        <button class="app-button" id="playBtn">Play</button>
+        <button class="app-button" id="pauseBtn" style="display:none">Pause</button>
         <span id="currentTime">00:00.00</span>
-
         <button class="app-button" id="undoBtn">Undo</button>
         <button class="app-button" id="redoBtn">Redo</button>
-
       </div>
-
     </section>
 
     <!-- RIGHT PROPERTIES PANEL -->
     <aside class="panel right-panel">
-
       <h2>Editor Properties</h2>
 
       <h3>Captions</h3>
-
       <div class="properties-field">
         <label for="captionText">Caption text</label>
-        <textarea id="captionText" rows="3"
-                  placeholder="Enter your caption..."></textarea>
+        <textarea id="captionText" rows="3" placeholder="Enter your caption..."></textarea>
       </div>
 
       <div class="properties-field">
@@ -581,17 +489,12 @@
 
       <div class="properties-field">
         <label for="captionSize">Caption size</label>
-        <input id="captionSize" type="number"
-               min="10" max="100" value="32">
+        <input id="captionSize" type="number" min="10" max="100" value="32">
       </div>
 
-      <button class="app-button primary-button"
-              id="addCaptionBtn">
-        Add Caption
-      </button>
+      <button class="app-button primary-button" id="addCaptionBtn">Add Caption</button>
 
       <h3>Selected Clip</h3>
-
       <div id="propertiesPanel">
         <p>No clip selected.</p>
       </div>
@@ -606,37 +509,22 @@
         </select>
       </div>
 
-      <button class="app-button" id="splitBtn">
-        Split at Playhead
-      </button>
-
+      <button class="app-button" id="splitBtn">Split at Playhead</button>
     </aside>
-
   </section>
 
   <!-- TIMELINE -->
   <section class="timeline-section">
-
     <div class="timeline-toolbar">
       <h2>Editing Timeline</h2>
-
       <div>
-        <button class="app-button" id="addTrackBtn">
-          + Add Track
-        </button>
-
-        <button class="app-button" id="zoomOutBtn">
-          −
-        </button>
-
-        <button class="app-button" id="zoomInBtn">
-          +
-        </button>
+        <button class="app-button" id="addTrackBtn">+ Add Track</button>
+        <button class="app-button" id="zoomOutBtn">−</button>
+        <button class="app-button" id="zoomInBtn">+</button>
       </div>
     </div>
 
     <div class="timeline-scroll">
-
       <div id="timelineRuler" class="timeline-ruler"></div>
 
       <div class="timeline-track" id="backgroundTrack">
@@ -675,23 +563,17 @@
       </div>
 
       <div id="playhead"></div>
-
     </div>
-
   </section>
-
 </main>
 
 <!-- EXPORT MODAL -->
 <div class="modal" id="exportModal">
-
   <div class="modal-content">
-
     <h2>Export Video</h2>
 
     <div class="properties-field">
       <label for="exportResolution">Resolution</label>
-
       <select id="exportResolution">
         <option value="720p">720p HD</option>
         <option value="1080p" selected>1080p Full HD</option>
@@ -702,7 +584,6 @@
 
     <div class="properties-field">
       <label for="exportFormat">Format</label>
-
       <select id="exportFormat">
         <option value="webm">WebM</option>
         <option value="mp4">MP4 (if supported)</option>
@@ -711,7 +592,6 @@
 
     <div class="properties-field">
       <label for="exportQuality">Quality</label>
-
       <select id="exportQuality">
         <option value="low">Low</option>
         <option value="medium">Medium</option>
@@ -719,59 +599,28 @@
       </select>
     </div>
 
-    <progress id="exportProgress"
-              value="0" max="100"
-              style="width:100%"></progress>
-
+    <progress id="exportProgress" value="0" max="100" style="width:100%"></progress>
     <p id="exportStatus">Ready to export.</p>
 
     <div class="modal-actions">
-
-      <button class="app-button" id="closeExportBtn">
-        Close
-      </button>
-
-      <button class="app-button primary-button"
-              id="startExportBtn">
-        Start Export
-      </button>
-
+      <button class="app-button" id="closeExportBtn">Close</button>
+      <button class="app-button primary-button" id="startExportBtn">Start Export</button>
     </div>
-
   </div>
-
 </div>
 
 <!-- RECORDING MODAL -->
 <div class="modal" id="recordingModal">
-
   <div class="modal-content">
-
     <h2>Recording Studio</h2>
-
-    <video id="recordingPreview"
-           autoplay muted playsinline></video>
-
-    <p id="recordingMessage">
-      Ready to record.
-    </p>
+    <video id="recordingPreview" autoplay muted playsinline></video>
+    <p id="recordingMessage">Ready to record.</p>
 
     <div class="modal-actions">
-
-      <button class="app-button"
-              id="beginRecordingBtn">
-        Start Recording
-      </button>
-
-      <button class="app-button primary-button"
-              id="finishRecordingBtn">
-        Finish Recording
-      </button>
-
+      <button class="app-button" id="beginRecordingBtn">Start Recording</button>
+      <button class="app-button primary-button" id="finishRecordingBtn">Finish Recording</button>
     </div>
-
   </div>
-
 </div>
 
 <!-- JAVASCRIPT FILES -->
@@ -780,12 +629,30 @@
 <script src="export.js"></script>
 <script src="playback.js"></script>
 <script src="project.js"></script>
+<script src="audio.js"></script>
+<script src="effects.js"></script>
+<script src="transitions.js"></script>
+<script src="text.js"></script>
+<script src="stickers.js"></script>
+<script src="speed.js"></script>
+<script src="undo.js"></script>
+<script src="keyboard.js"></script>
+<script src="transform.js"></script>
+<script src="crop.js"></script>
+<script src="filters.js"></script>
+<script src="audio-mixer.js"></script>
+<script src="waveform.js"></script>
+<script src="markers.js"></script>
+<script src="subtitles.js"></script>
+<script src="snap.js"></script>
+<script src="shortcuts.js"></script>
+<script src="project-fix.js"></script>
+<script src="integration.js"></script>
 
 <!-- BASIC MODAL CONTROLS -->
 <script>
   (() => {
     const exportModal = document.getElementById("exportModal");
-    const recordingModal = document.getElementById("recordingModal");
 
     document.getElementById("exportBtn")
       ?.addEventListener("click", () => {
@@ -801,11 +668,6 @@
       ?.addEventListener("change", event => {
         const stage = document.getElementById("previewStage");
         stage.style.aspectRatio = event.target.value;
-      });
-
-    document.getElementById("recordingBtn")
-      ?.addEventListener("click", () => {
-        recordingModal.classList.add("show");
       });
   })();
 </script>
