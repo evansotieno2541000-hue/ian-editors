@@ -1,7 +1,17 @@
-
 (() => {
+  "use strict";
+
   const editor = window.IANEditor || (window.IANEditor = {});
-  const rightPanel = document.querySelector(".right-panel");
+  editor.cropState = editor.cropState || {
+    main: { top: 0, right: 0, bottom: 0, left: 0 },
+    background: { top: 0, right: 0, bottom: 0, left: 0 }
+  };
+
+  const rightPanel =
+    document.querySelector(".properties-panel") ||
+    document.querySelector(".right-panel") ||
+    document.querySelectorAll("aside.editor-panel")[1] ||
+    null;
 
   if (!rightPanel) {
     console.warn("IAN Crop: Right panel not found.");
@@ -15,38 +25,38 @@
 
   panel.style.cssText = `
     margin-top:18px;
-    padding:16px;
+    padding:14px;
     background:#202027;
     border:1px solid #383842;
-    border-radius:12px;
-    color:white;
+    border-radius:10px;
+    color:#ffffff;
   `;
 
   panel.innerHTML = `
-    <h3 style="margin:0 0 14px;font-size:16px;">Crop & Framing</h3>
+    <h3 style="margin:0 0 12px;font-size:15px;">Crop & Framing</h3>
 
-    <label style="font-size:12px;color:#aaa;">Crop target</label>
+    <label for="ianCropTarget" style="font-size:12px;color:#b4b4c2;">Crop target</label>
     <select id="ianCropTarget"
-      style="width:100%;padding:9px;margin:7px 0 15px;background:#30303a;color:white;border:1px solid #444;border-radius:7px;">
+      style="width:100%;padding:8px;margin:6px 0 14px;background:#30303a;color:#ffffff;border:1px solid #444;border-radius:7px;">
       <option value="main">Main video</option>
       <option value="background">Background image</option>
-      <option value="selected">Selected image/video layer</option>
+      <option value="selected">Selected clip / layer</option>
     </select>
 
     <div id="ianCropControls"></div>
 
-    <button id="ianCropApply"
-      style="width:100%;padding:10px;margin-top:12px;background:#6655dd;color:white;border:0;border-radius:7px;cursor:pointer;">
+    <button id="ianCropApply" type="button"
+      style="width:100%;padding:9px;margin-top:10px;background:#6655dd;color:#ffffff;border:0;border-radius:7px;cursor:pointer;">
       Apply Crop
     </button>
 
-    <button id="ianCropReset"
-      style="width:100%;padding:10px;margin-top:8px;background:#34343f;color:white;border:1px solid #555;border-radius:7px;cursor:pointer;">
+    <button id="ianCropReset" type="button"
+      style="width:100%;padding:9px;margin-top:8px;background:#34343f;color:#ffffff;border:1px solid #555;border-radius:7px;cursor:pointer;">
       Reset Crop
     </button>
 
-    <p style="font-size:11px;color:#999;line-height:1.5;">
-      Crop hides the edges of the selected preview layer. Export integration is still needed.
+    <p id="ianCropNote" style="margin:10px 0 0;font-size:11px;color:#9d9daa;line-height:1.45;">
+      Adjust edges to crop live. Stored crop values are ready for export rendering.
     </p>
   `;
 
@@ -54,13 +64,15 @@
 
   const controls = document.getElementById("ianCropControls");
   const targetSelect = document.getElementById("ianCropTarget");
+  const applyBtn = document.getElementById("ianCropApply");
+  const resetBtn = document.getElementById("ianCropReset");
 
-  const defaults = {
+  const defaults = Object.freeze({
     top: 0,
     right: 0,
     bottom: 0,
     left: 0
-  };
+  });
 
   let crop = { ...defaults };
 
@@ -73,123 +85,175 @@
 
   const sliders = {};
 
+  function getSelectedClipObject() {
+    const sel = editor.selectedClip;
+    if (!sel) return null;
+    if (typeof sel === "object") return sel;
+    return (editor.clips || []).find(item => item.id === sel) || null;
+  }
+
+  function resolveTarget() {
+    const mode = targetSelect.value;
+
+    if (mode === "main") {
+      return {
+        element: document.getElementById("videoPreview"),
+        clip: null,
+        key: "main"
+      };
+    }
+
+    if (mode === "background") {
+      return {
+        element: document.getElementById("backgroundPreview"),
+        clip: null,
+        key: "background"
+      };
+    }
+
+    const clip = getSelectedClipObject();
+    if (!clip) {
+      return { element: null, clip: null, key: null };
+    }
+
+    const element =
+      clip.element ||
+      clip.domElement ||
+      (clip.type === "video" ? document.getElementById("videoPreview") : null) ||
+      (clip.type === "background" ? document.getElementById("backgroundPreview") : null) ||
+      null;
+
+    return { element, clip, key: `clip:${clip.id}` };
+  }
+
+  function syncSlidersToCrop(values) {
+    crop = {
+      top: Number(values?.top) || 0,
+      right: Number(values?.right) || 0,
+      bottom: Number(values?.bottom) || 0,
+      left: Number(values?.left) || 0
+    };
+
+    fields.forEach(field => {
+      const entry = sliders[field.key];
+      if (!entry) return;
+      const val = crop[field.key];
+      entry.slider.value = String(val);
+      entry.output.textContent = `${val}%`;
+    });
+  }
+
+  function applyClipPath(element, values) {
+    if (!element) return;
+    const { top, right, bottom, left } = values;
+    const isZero = !top && !right && !bottom && !left;
+    const insetValue = isZero ? "none" : `inset(${top}% ${right}% ${bottom}% ${left}%)`;
+
+    element.style.clipPath = insetValue;
+    element.style.webkitClipPath = insetValue;
+  }
+
+  function persistCrop(targetInfo, values) {
+    const copy = { ...values };
+    if (targetInfo.clip) {
+      targetInfo.clip.crop = copy;
+    }
+    if (targetInfo.key) {
+      editor.cropState[targetInfo.key] = copy;
+    }
+    editor.lastCrop = {
+      target: targetInfo.key || "unknown",
+      ...copy
+    };
+  }
+
   fields.forEach(field => {
     const wrapper = document.createElement("div");
-    wrapper.style.marginBottom = "13px";
+    wrapper.style.marginBottom = "11px";
 
     const heading = document.createElement("div");
     heading.style.cssText =
-      "display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px;";
+      "display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;";
 
     const label = document.createElement("span");
     label.textContent = field.label;
 
     const output = document.createElement("span");
-    output.style.color = "#aaa";
+    output.style.color = "#b4b4c2";
     output.textContent = "0%";
 
     heading.append(label, output);
 
     const slider = document.createElement("input");
     slider.type = "range";
-    slider.min = field.min;
-    slider.max = field.max;
-    slider.value = 0;
+    slider.min = String(field.min);
+    slider.max = String(field.max);
+    slider.value = "0";
     slider.style.width = "100%";
 
     slider.addEventListener("input", () => {
-      crop[field.key] = Number(slider.value);
-      output.textContent = `${slider.value}%`;
+      const val = Number(slider.value) || 0;
+      crop[field.key] = val;
+      output.textContent = `${val}%`;
+
+      const info = resolveTarget();
+      applyClipPath(info.element, crop);
+      persistCrop(info, crop);
     });
 
     sliders[field.key] = { slider, output };
-
     wrapper.append(heading, slider);
     controls.appendChild(wrapper);
   });
 
-  function getTarget() {
-    const type = targetSelect.value;
+  function apply(recordHistory = true) {
+    const info = resolveTarget();
 
-    if (type === "main") {
-      return document.getElementById("videoPreview");
-    }
-
-    if (type === "background") {
-      return document.getElementById("backgroundPreview");
-    }
-
-    const clip = (editor.clips || []).find(
-      item => item.id === editor.selectedClip
-    );
-
-    if (!clip || !["image", "video"].includes(clip.type)) {
-      return null;
-    }
-
-    return clip.element || null;
-  }
-
-  function apply() {
-    const target = getTarget();
-
-    if (!target) {
-      alert("Choose a layer with a preview element first.");
+    if (!info.element && !info.clip) {
+      alert("Select a valid target or timeline clip first.");
       return;
     }
 
-    const { top, right, bottom, left } = crop;
+    applyClipPath(info.element, crop);
+    persistCrop(info, crop);
 
-    target.style.clipPath =
-      `inset(${top}% ${right}% ${bottom}% ${left}%)`;
-
-    target.style.webkitClipPath =
-      `inset(${top}% ${right}% ${bottom}% ${left}%)`;
-
-    editor.lastCrop = {
-      target: target.id || "selected-layer",
-      ...crop
-    };
-
-    window.IANEditorHistory?.record();
-  }
-
-  function reset() {
-    crop = { ...defaults };
-
-    Object.entries(sliders).forEach(([key, item]) => {
-      item.slider.value = 0;
-      item.output.textContent = "0%";
-    });
-
-    const target = getTarget();
-
-    if (target) {
-      target.style.clipPath = "none";
-      target.style.webkitClipPath = "none";
+    if (recordHistory) {
+      window.IANEditorHistory?.record?.();
     }
-
-    editor.lastCrop = { ...defaults };
   }
 
-  document.getElementById("ianCropApply")
-    .addEventListener("click", apply);
+  function reset(recordHistory = true) {
+    const info = resolveTarget();
+    syncSlidersToCrop(defaults);
+    applyClipPath(info.element, defaults);
+    persistCrop(info, defaults);
 
-  document.getElementById("ianCropReset")
-    .addEventListener("click", reset);
+    if (recordHistory) {
+      window.IANEditorHistory?.record?.();
+    }
+  }
 
-  targetSelect.addEventListener("change", () => {
-    crop = { ...defaults };
+  function loadTargetCrop() {
+    const info = resolveTarget();
+    const saved =
+      info.clip?.crop ||
+      (info.key && editor.cropState[info.key]) ||
+      defaults;
 
-    Object.values(sliders).forEach(item => {
-      item.slider.value = 0;
-      item.output.textContent = "0%";
-    });
-  });
+    syncSlidersToCrop(saved);
+    if (info.element) {
+      applyClipPath(info.element, crop);
+    }
+  }
+
+  applyBtn.addEventListener("click", () => apply(true));
+  resetBtn.addEventListener("click", () => reset(true));
+  targetSelect.addEventListener("change", loadTargetCrop);
 
   window.IANEditorCrop = {
-    apply,
-    reset,
+    apply: () => apply(true),
+    reset: () => reset(true),
+    loadForTarget: loadTargetCrop,
     getSettings: () => ({ ...crop })
   };
 
