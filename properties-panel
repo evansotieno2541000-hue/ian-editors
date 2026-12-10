@@ -3,26 +3,38 @@
 
   const editor = window.IANEditor || (window.IANEditor = {});
 
-  const MAX_EMBED_BYTES = 25 * 1024 * 1024; // 25 MB safety limit for embedded media
-
-  const panelTarget =
+  const rightPanel =
     document.querySelector(".properties-panel") ||
     document.querySelector(".right-panel") ||
     document.querySelectorAll("aside.editor-panel")[1] ||
     null;
 
-  if (!panelTarget) {
-    console.warn("IAN Backup: Right panel not found.");
+  const stage = document.getElementById("previewStage");
+
+  if (!rightPanel || !stage) {
+    console.warn("IAN Color Correction: Required elements not found.");
     return;
   }
 
-  if (document.getElementById("ianProjectBackup")) return;
+  if (document.getElementById("ianColorPanel")) return;
+
+  const defaults = Object.freeze({
+    temperature: 0,
+    tint: 0,
+    highlights: 0,
+    shadows: 0,
+    fade: 0,
+    vignette: 0
+  });
+
+  editor.colorCorrection = { ...defaults };
 
   const panel = document.createElement("section");
-  panel.id = "ianProjectBackup";
+  panel.id = "ianColorPanel";
+
   panel.style.cssText = `
+    margin-top:18px;
     padding:14px;
-    margin:16px 0 0;
     background:#202027;
     border:1px solid #383842;
     border-radius:10px;
@@ -30,282 +42,214 @@
   `;
 
   panel.innerHTML = `
-    <h3 style="margin:0 0 8px;font-size:15px;">Project Backup</h3>
-    <p style="margin:0 0 10px;font-size:12px;color:#b4b4c2;line-height:1.45;">
-      Save timeline clips, markers, subtitles, and media references to JSON.
+    <h3 style="margin:0 0 12px;font-size:15px;">
+      Color Correction
+    </h3>
+
+    <div id="ianColorControls"></div>
+
+    <button id="ianColorReset" type="button"
+      style="width:100%;padding:9px;margin-top:10px;background:#34343f;color:#ffffff;border:1px solid #555;border-radius:7px;cursor:pointer;">
+      Reset Color
+    </button>
+
+    <p style="margin:10px 0 0;font-size:11px;color:#9d9daa;line-height:1.45;">
+      Applies live temperature, tint, tonal balance, fade, and vignette to preview and export state.
     </p>
-    <label style="display:flex;align-items:center;gap:6px;margin-bottom:10px;font-size:11px;color:#b4b4c2;cursor:pointer;">
-      <input id="ianBackupEmbedSmall" type="checkbox">
-      <span>Embed small media (&lt; 25 MB)</span>
-    </label>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      <button id="ianBackupExport" type="button" style="flex:1;min-width:110px;padding:8px 10px;background:#6655dd;border:0;border-radius:6px;color:#fff;cursor:pointer;">
-        Download Backup
-      </button>
-      <button id="ianBackupImport" type="button" style="flex:1;min-width:110px;padding:8px 10px;background:#34343f;border:1px solid #555;border-radius:6px;color:#fff;cursor:pointer;">
-        Restore Backup
-      </button>
-    </div>
-    <input id="ianBackupFile" type="file" accept=".json,application/json" hidden>
-    <p id="ianBackupStatus" style="margin:10px 0 0;font-size:12px;color:#9d9daa;"></p>
   `;
 
-  panelTarget.appendChild(panel);
+  rightPanel.appendChild(panel);
 
-  const statusEl = document.getElementById("ianBackupStatus");
-  const embedSmallCheckbox = document.getElementById("ianBackupEmbedSmall");
-  const exportBtn = document.getElementById("ianBackupExport");
-  const importBtn = document.getElementById("ianBackupImport");
-  const fileInput = document.getElementById("ianBackupFile");
+  const controls = document.getElementById("ianColorControls");
+  const resetBtn = document.getElementById("ianColorReset");
 
-  function setStatus(message) {
-    if (statusEl) {
-      statusEl.textContent = message;
-    }
+  const fields = [
+    { key: "temperature", label: "Temperature", min: -100, max: 100, unit: "" },
+    { key: "tint", label: "Tint", min: -100, max: 100, unit: "" },
+    { key: "highlights", label: "Highlights", min: -100, max: 100, unit: "" },
+    { key: "shadows", label: "Shadows", min: -100, max: 100, unit: "" },
+    { key: "fade", label: "Fade", min: 0, max: 100, unit: "%" },
+    { key: "vignette", label: "Vignette", min: 0, max: 100, unit: "%" }
+  ];
+
+  const inputs = {};
+
+  const vignette = document.getElementById("ianVignetteOverlay") || document.createElement("div");
+  vignette.id = "ianVignetteOverlay";
+  vignette.style.cssText = `
+    position:absolute;
+    inset:0;
+    pointer-events:none;
+    z-index:3;
+    opacity:0;
+    background:radial-gradient(ellipse at center, transparent 42%, rgba(0,0,0,0.92) 100%);
+  `;
+  if (!vignette.parentElement) {
+    stage.appendChild(vignette);
   }
 
-  function sanitizeClips(clips) {
-    return (Array.isArray(clips) ? clips : []).map(clip => {
-      const clean = {};
-      Object.entries(clip || {}).forEach(([key, val]) => {
-        if (
-          val === null ||
-          typeof val === "string" ||
-          typeof val === "number" ||
-          typeof val === "boolean"
-        ) {
-          clean[key] = val;
-        } else if (Array.isArray(val)) {
-          clean[key] = val.filter(
-            item => typeof item === "number" || typeof item === "string"
-          );
-        } else if (val && typeof val === "object" && !(val instanceof Element) && !(val instanceof File) && !(val instanceof Blob)) {
-          try {
-            clean[key] = JSON.parse(JSON.stringify(val));
-          } catch (_) {}
-        }
-      });
-      return clean;
-    });
+  const fadeOverlay = document.getElementById("ianFadeOverlay") || document.createElement("div");
+  fadeOverlay.id = "ianFadeOverlay";
+  fadeOverlay.style.cssText = `
+    position:absolute;
+    inset:0;
+    pointer-events:none;
+    z-index:3;
+    opacity:0;
+    background:#1f1d28;
+    mix-blend-mode:lighten;
+  `;
+  if (!fadeOverlay.parentElement) {
+    stage.appendChild(fadeOverlay);
   }
 
-  function downloadJSON(data) {
-    const blob = new Blob(
-      [JSON.stringify(data, null, 2)],
-      { type: "application/json" }
+  function buildColorFilterString(c) {
+    const warm = Math.max(0, Number(c.temperature) || 0);
+    const cool = Math.max(0, -(Number(c.temperature) || 0));
+    const green = Math.max(0, Number(c.tint) || 0);
+    const magenta = Math.max(0, -(Number(c.tint) || 0));
+    const highlights = Number(c.highlights) || 0;
+    const shadows = Number(c.shadows) || 0;
+    const fade = Math.max(0, Math.min(100, Number(c.fade) || 0));
+
+    const brightness = Math.max(
+      10,
+      100 + highlights * 0.16 + shadows * 0.12 + fade * 0.08
+    );
+    const contrast = Math.max(
+      20,
+      100 - fade * 0.25 + Math.abs(highlights) * 0.04
+    );
+    const sepia = Math.min(80, warm * 0.18);
+    const hue = green * 0.12 - magenta * 0.12 - cool * 0.08;
+    const saturate = Math.max(
+      0,
+      100 + warm * 0.08 + magenta * 0.06 - cool * 0.05 - fade * 0.12
     );
 
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-
-    link.href = url;
-    link.download = `ian-editors-backup-${Date.now()}.json`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    return [
+      `brightness(${brightness.toFixed(1)}%)`,
+      `contrast(${contrast.toFixed(1)}%)`,
+      `saturate(${saturate.toFixed(1)}%)`,
+      `sepia(${sepia.toFixed(1)}%)`,
+      `hue-rotate(${hue.toFixed(1)}deg)`
+    ].join(" ");
   }
 
-  function blobToDataURL(blob) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(reader.error || new Error("Failed to read media blob."));
-      reader.readAsDataURL(blob);
+  function getCombinedMediaFilter() {
+    const baseEffectsFilter = window.IANEditorEffects?.getCssFilterString
+      ? window.IANEditorEffects.getCssFilterString()
+      : "";
+    const colorFilter = buildColorFilterString(editor.colorCorrection);
+
+    return [baseEffectsFilter, colorFilter]
+      .map(s => (s || "").trim())
+      .filter(Boolean)
+      .join(" ");
+  }
+
+  function apply(recordHistory = false) {
+    const c = editor.colorCorrection;
+    const combinedFilter = getCombinedMediaFilter();
+
+    editor.combinedFilter = combinedFilter;
+
+    const videoEl = document.getElementById("videoPreview");
+    const bgEl = document.getElementById("backgroundPreview");
+
+    if (videoEl) {
+      videoEl.style.filter = combinedFilter;
+    }
+    if (bgEl) {
+      bgEl.style.filter = combinedFilter;
+    }
+
+    const vigOpacity = Math.max(0, Math.min(1, (Number(c.vignette) || 0) / 100));
+    const fadeOpacity = Math.max(0, Math.min(0.65, ((Number(c.fade) || 0) / 100) * 0.55));
+
+    vignette.style.opacity = String(vigOpacity);
+    fadeOverlay.style.opacity = String(fadeOpacity);
+
+    stage.style.setProperty("--ian-fade", String((Number(c.fade) || 0) / 100));
+    stage.style.setProperty("--ian-vignette", String(vigOpacity));
+
+    editor.lastColorCorrection = { ...c };
+
+    if (recordHistory) {
+      window.IANEditorHistory?.record?.();
+    }
+  }
+
+  fields.forEach(field => {
+    const wrapper = document.createElement("div");
+    wrapper.style.marginBottom = "12px";
+
+    const heading = document.createElement("div");
+    heading.style.cssText =
+      "display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;";
+
+    const label = document.createElement("span");
+    label.textContent = field.label;
+
+    const output = document.createElement("span");
+    output.style.color = "#b4b4c2";
+    output.textContent = `0${field.unit}`;
+
+    const input = document.createElement("input");
+    input.type = "range";
+    input.min = String(field.min);
+    input.max = String(field.max);
+    input.value = "0";
+    input.style.width = "100%";
+    input.style.cursor = "pointer";
+
+    input.addEventListener("input", () => {
+      editor.colorCorrection[field.key] = Number(input.value);
+      output.textContent = `${input.value}${field.unit}`;
+      apply(false);
     });
-  }
 
-  async function exportBackup() {
-    setStatus("Preparing backup...");
+    input.addEventListener("change", () => {
+      window.IANEditorHistory?.record?.();
+    });
 
-    try {
-      const embedSmall = Boolean(embedSmallCheckbox?.checked);
-      const mediaList = [];
-      let skippedLargeCount = 0;
+    heading.append(label, output);
+    wrapper.append(heading, input);
+    controls.appendChild(wrapper);
 
-      for (const item of editor.media || []) {
-        const saved = {
-          id: item.id || null,
-          name: item.name || "Media",
-          type: item.type || "unknown",
-          size: item.file?.size || 0,
-          duration: item.duration || null,
-          data: null
-        };
-
-        const source = item.url || item.src || item.objectURL;
-        const fileSize = item.file?.size || 0;
-
-        if (embedSmall && source && source.startsWith("blob:")) {
-          if (fileSize > 0 && fileSize > MAX_EMBED_BYTES) {
-            skippedLargeCount += 1;
-          } else {
-            try {
-              const response = await fetch(source);
-              const blob = await response.blob();
-              if (blob.size <= MAX_EMBED_BYTES) {
-                saved.data = await blobToDataURL(blob);
-              } else {
-                skippedLargeCount += 1;
-              }
-            } catch (error) {
-              console.warn("Could not embed media:", item.name, error);
-            }
-          }
-        }
-
-        mediaList.push(saved);
-      }
-
-      const backup = {
-        app: "IAN EDITORS",
-        version: 2,
-        createdAt: new Date().toISOString(),
-        clips: sanitizeClips(editor.clips),
-        markers: Array.isArray(editor.markers) ? editor.markers : [],
-        subtitles: Array.isArray(editor.subtitles) ? editor.subtitles : [],
-        effects: editor.effects ? { ...editor.effects } : null,
-        media: mediaList
-      };
-
-      downloadJSON(backup);
-
-      if (skippedLargeCount > 0) {
-        setStatus(`Backup saved (${skippedLargeCount} large file(s) kept as reference only).`);
-      } else {
-        setStatus("Backup downloaded.");
-      }
-    } catch (error) {
-      console.error(error);
-      setStatus("Backup failed. Check the browser console.");
-    }
-  }
-
-  function dataURLToBlob(dataURL) {
-    const parts = dataURL.split(",");
-    const mime = parts[0].match(/:(.*?);/)?.[1] || "application/octet-stream";
-    const binary = atob(parts[1]);
-    const bytes = new Uint8Array(binary.length);
-
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
-    }
-
-    return new Blob([bytes], { type: mime });
-  }
-
-  async function restoreBackup(file) {
-    if (!file) return;
-
-    if (!confirm("Restore this backup? Current project data will be replaced.")) {
-      return;
-    }
-
-    setStatus("Reading backup...");
-
-    try {
-      const text = await file.text();
-      const backup = JSON.parse(text);
-
-      if (
-        backup.app !== "IAN EDITORS" ||
-        !Array.isArray(backup.clips) ||
-        !Array.isArray(backup.media)
-      ) {
-        throw new Error("This is not a valid IAN EDITORS backup.");
-      }
-
-      const restoredMedia = [];
-      const urlByMediaId = new Map();
-      const urlByName = new Map();
-
-      for (const item of backup.media) {
-        const restored = {
-          id: item.id || ("media_" + Math.random().toString(36).slice(2, 9)),
-          name: item.name || "Restored Media",
-          type: item.type || "unknown",
-          duration: item.duration || null
-        };
-
-        if (typeof item.data === "string" && item.data.startsWith("data:")) {
-          const blob = dataURLToBlob(item.data);
-          const url = URL.createObjectURL(blob);
-
-          restored.url = url;
-          restored.src = url;
-          restored.objectURL = url;
-          restored.file = new File([blob], restored.name, { type: blob.type });
-        }
-
-        restoredMedia.push(restored);
-
-        if (restored.url) {
-          if (restored.id) urlByMediaId.set(restored.id, restored.url);
-          if (restored.name) urlByName.set(restored.name, restored.url);
-        }
-      }
-
-      // Re-link restored clips to restored media URLs where available
-      const relinkedClips = sanitizeClips(backup.clips).map(clip => {
-        const matchedUrl =
-          (clip.mediaId && urlByMediaId.get(clip.mediaId)) ||
-          (clip.name && urlByName.get(clip.name)) ||
-          "";
-
-        return {
-          ...clip,
-          url: matchedUrl || (clip.url && !clip.url.startsWith("blob:") ? clip.url : "")
-        };
-      });
-
-      const oldUrls = Array.isArray(editor.objectUrls) ? [...editor.objectUrls] : [];
-
-      editor.media = restoredMedia;
-      editor.clips = relinkedClips;
-      editor.markers = Array.isArray(backup.markers) ? backup.markers : [];
-      editor.subtitles = Array.isArray(backup.subtitles) ? backup.subtitles : [];
-      editor.selectedClip = null;
-      editor.objectUrls = restoredMedia.map(item => item.url).filter(Boolean);
-
-      if (backup.effects && window.IANEditorEffects?.set) {
-        window.IANEditorEffects.set(backup.effects);
-      }
-
-      // Revoke stale object URLs after updating media state
-      oldUrls.forEach(url => {
-        if (!editor.objectUrls.includes(url)) {
-          try {
-            URL.revokeObjectURL(url);
-          } catch (_) {}
-        }
-      });
-
-      window.renderTimeline?.();
-      window.IANEditorMedia?.render?.();
-      window.IANEditorMarkers?.render?.();
-      window.IANEditorSubtitles?.render?.();
-      window.IANEditorWaveform?.refreshAll?.();
-
-      setStatus("Backup restored. Re-import any unembedded large video/audio files if needed.");
-    } catch (error) {
-      console.error(error);
-      setStatus("Restore failed: " + error.message);
-    }
-  }
-
-  exportBtn.addEventListener("click", exportBackup);
-  importBtn.addEventListener("click", () => fileInput.click());
-  fileInput.addEventListener("change", event => {
-    const file = event.target.files?.[0];
-    if (file) restoreBackup(file);
-    event.target.value = "";
+    inputs[field.key] = { input, output, field };
   });
 
-  window.IANEditorBackup = {
-    export: exportBackup,
-    restore: restoreBackup
+  function setColorCorrection(values, recordHistory = false) {
+    editor.colorCorrection = { ...defaults, ...values };
+
+    fields.forEach(field => {
+      const entry = inputs[field.key];
+      if (!entry) return;
+      const val = Number(editor.colorCorrection[field.key]) || 0;
+      entry.input.value = String(val);
+      entry.output.textContent = `${val}${field.unit}`;
+    });
+
+    apply(recordHistory);
+  }
+
+  function reset() {
+    setColorCorrection(defaults, true);
+  }
+
+  resetBtn.addEventListener("click", reset);
+
+  window.IANEditorColor = {
+    apply: () => apply(true),
+    set: vals => setColorCorrection(vals, false),
+    reset,
+    getCssFilterString: () => buildColorFilterString(editor.colorCorrection),
+    getCombinedFilterString: getCombinedMediaFilter,
+    getSettings: () => ({ ...editor.colorCorrection })
   };
 
-  console.log("IAN EDITORS project backup module loaded.");
+  apply(false);
+
+  console.log("IAN EDITORS color correction loaded.");
 })();
