@@ -1,0 +1,311 @@
+(() => {
+  "use strict";
+
+  const editor = window.IANEditor || (window.IANEditor = {});
+
+  const MAX_EMBED_BYTES = 25 * 1024 * 1024; // 25 MB safety limit for embedded media
+
+  const panelTarget =
+    document.querySelector(".properties-panel") ||
+    document.querySelector(".right-panel") ||
+    document.querySelectorAll("aside.editor-panel")[1] ||
+    null;
+
+  if (!panelTarget) {
+    console.warn("IAN Backup: Right panel not found.");
+    return;
+  }
+
+  if (document.getElementById("ianProjectBackup")) return;
+
+  const panel = document.createElement("section");
+  panel.id = "ianProjectBackup";
+  panel.style.cssText = `
+    padding:14px;
+    margin:16px 0 0;
+    background:#202027;
+    border:1px solid #383842;
+    border-radius:10px;
+    color:#ffffff;
+  `;
+
+  panel.innerHTML = `
+    <h3 style="margin:0 0 8px;font-size:15px;">Project Backup</h3>
+    <p style="margin:0 0 10px;font-size:12px;color:#b4b4c2;line-height:1.45;">
+      Save timeline clips, markers, subtitles, and media references to JSON.
+    </p>
+    <label style="display:flex;align-items:center;gap:6px;margin-bottom:10px;font-size:11px;color:#b4b4c2;cursor:pointer;">
+      <input id="ianBackupEmbedSmall" type="checkbox">
+      <span>Embed small media (&lt; 25 MB)</span>
+    </label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button id="ianBackupExport" type="button" style="flex:1;min-width:110px;padding:8px 10px;background:#6655dd;border:0;border-radius:6px;color:#fff;cursor:pointer;">
+        Download Backup
+      </button>
+      <button id="ianBackupImport" type="button" style="flex:1;min-width:110px;padding:8px 10px;background:#34343f;border:1px solid #555;border-radius:6px;color:#fff;cursor:pointer;">
+        Restore Backup
+      </button>
+    </div>
+    <input id="ianBackupFile" type="file" accept=".json,application/json" hidden>
+    <p id="ianBackupStatus" style="margin:10px 0 0;font-size:12px;color:#9d9daa;"></p>
+  `;
+
+  panelTarget.appendChild(panel);
+
+  const statusEl = document.getElementById("ianBackupStatus");
+  const embedSmallCheckbox = document.getElementById("ianBackupEmbedSmall");
+  const exportBtn = document.getElementById("ianBackupExport");
+  const importBtn = document.getElementById("ianBackupImport");
+  const fileInput = document.getElementById("ianBackupFile");
+
+  function setStatus(message) {
+    if (statusEl) {
+      statusEl.textContent = message;
+    }
+  }
+
+  function sanitizeClips(clips) {
+    return (Array.isArray(clips) ? clips : []).map(clip => {
+      const clean = {};
+      Object.entries(clip || {}).forEach(([key, val]) => {
+        if (
+          val === null ||
+          typeof val === "string" ||
+          typeof val === "number" ||
+          typeof val === "boolean"
+        ) {
+          clean[key] = val;
+        } else if (Array.isArray(val)) {
+          clean[key] = val.filter(
+            item => typeof item === "number" || typeof item === "string"
+          );
+        } else if (val && typeof val === "object" && !(val instanceof Element) && !(val instanceof File) && !(val instanceof Blob)) {
+          try {
+            clean[key] = JSON.parse(JSON.stringify(val));
+          } catch (_) {}
+        }
+      });
+      return clean;
+    });
+  }
+
+  function downloadJSON(data) {
+    const blob = new Blob(
+      [JSON.stringify(data, null, 2)],
+      { type: "application/json" }
+    );
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = `ian-editors-backup-${Date.now()}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  function blobToDataURL(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error || new Error("Failed to read media blob."));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function exportBackup() {
+    setStatus("Preparing backup...");
+
+    try {
+      const embedSmall = Boolean(embedSmallCheckbox?.checked);
+      const mediaList = [];
+      let skippedLargeCount = 0;
+
+      for (const item of editor.media || []) {
+        const saved = {
+          id: item.id || null,
+          name: item.name || "Media",
+          type: item.type || "unknown",
+          size: item.file?.size || 0,
+          duration: item.duration || null,
+          data: null
+        };
+
+        const source = item.url || item.src || item.objectURL;
+        const fileSize = item.file?.size || 0;
+
+        if (embedSmall && source && source.startsWith("blob:")) {
+          if (fileSize > 0 && fileSize > MAX_EMBED_BYTES) {
+            skippedLargeCount += 1;
+          } else {
+            try {
+              const response = await fetch(source);
+              const blob = await response.blob();
+              if (blob.size <= MAX_EMBED_BYTES) {
+                saved.data = await blobToDataURL(blob);
+              } else {
+                skippedLargeCount += 1;
+              }
+            } catch (error) {
+              console.warn("Could not embed media:", item.name, error);
+            }
+          }
+        }
+
+        mediaList.push(saved);
+      }
+
+      const backup = {
+        app: "IAN EDITORS",
+        version: 2,
+        createdAt: new Date().toISOString(),
+        clips: sanitizeClips(editor.clips),
+        markers: Array.isArray(editor.markers) ? editor.markers : [],
+        subtitles: Array.isArray(editor.subtitles) ? editor.subtitles : [],
+        effects: editor.effects ? { ...editor.effects } : null,
+        media: mediaList
+      };
+
+      downloadJSON(backup);
+
+      if (skippedLargeCount > 0) {
+        setStatus(`Backup saved (${skippedLargeCount} large file(s) kept as reference only).`);
+      } else {
+        setStatus("Backup downloaded.");
+      }
+    } catch (error) {
+      console.error(error);
+      setStatus("Backup failed. Check the browser console.");
+    }
+  }
+
+  function dataURLToBlob(dataURL) {
+    const parts = dataURL.split(",");
+    const mime = parts[0].match(/:(.*?);/)?.[1] || "application/octet-stream";
+    const binary = atob(parts[1]);
+    const bytes = new Uint8Array(binary.length);
+
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+
+    return new Blob([bytes], { type: mime });
+  }
+
+  async function restoreBackup(file) {
+    if (!file) return;
+
+    if (!confirm("Restore this backup? Current project data will be replaced.")) {
+      return;
+    }
+
+    setStatus("Reading backup...");
+
+    try {
+      const text = await file.text();
+      const backup = JSON.parse(text);
+
+      if (
+        backup.app !== "IAN EDITORS" ||
+        !Array.isArray(backup.clips) ||
+        !Array.isArray(backup.media)
+      ) {
+        throw new Error("This is not a valid IAN EDITORS backup.");
+      }
+
+      const restoredMedia = [];
+      const urlByMediaId = new Map();
+      const urlByName = new Map();
+
+      for (const item of backup.media) {
+        const restored = {
+          id: item.id || ("media_" + Math.random().toString(36).slice(2, 9)),
+          name: item.name || "Restored Media",
+          type: item.type || "unknown",
+          duration: item.duration || null
+        };
+
+        if (typeof item.data === "string" && item.data.startsWith("data:")) {
+          const blob = dataURLToBlob(item.data);
+          const url = URL.createObjectURL(blob);
+
+          restored.url = url;
+          restored.src = url;
+          restored.objectURL = url;
+          restored.file = new File([blob], restored.name, { type: blob.type });
+        }
+
+        restoredMedia.push(restored);
+
+        if (restored.url) {
+          if (restored.id) urlByMediaId.set(restored.id, restored.url);
+          if (restored.name) urlByName.set(restored.name, restored.url);
+        }
+      }
+
+      // Re-link restored clips to restored media URLs where available
+      const relinkedClips = sanitizeClips(backup.clips).map(clip => {
+        const matchedUrl =
+          (clip.mediaId && urlByMediaId.get(clip.mediaId)) ||
+          (clip.name && urlByName.get(clip.name)) ||
+          "";
+
+        return {
+          ...clip,
+          url: matchedUrl || (clip.url && !clip.url.startsWith("blob:") ? clip.url : "")
+        };
+      });
+
+      const oldUrls = Array.isArray(editor.objectUrls) ? [...editor.objectUrls] : [];
+
+      editor.media = restoredMedia;
+      editor.clips = relinkedClips;
+      editor.markers = Array.isArray(backup.markers) ? backup.markers : [];
+      editor.subtitles = Array.isArray(backup.subtitles) ? backup.subtitles : [];
+      editor.selectedClip = null;
+      editor.objectUrls = restoredMedia.map(item => item.url).filter(Boolean);
+
+      if (backup.effects && window.IANEditorEffects?.set) {
+        window.IANEditorEffects.set(backup.effects);
+      }
+
+      // Revoke stale object URLs after updating media state
+      oldUrls.forEach(url => {
+        if (!editor.objectUrls.includes(url)) {
+          try {
+            URL.revokeObjectURL(url);
+          } catch (_) {}
+        }
+      });
+
+      window.renderTimeline?.();
+      window.IANEditorMedia?.render?.();
+      window.IANEditorMarkers?.render?.();
+      window.IANEditorSubtitles?.render?.();
+      window.IANEditorWaveform?.refreshAll?.();
+
+      setStatus("Backup restored. Re-import any unembedded large video/audio files if needed.");
+    } catch (error) {
+      console.error(error);
+      setStatus("Restore failed: " + error.message);
+    }
+  }
+
+  exportBtn.addEventListener("click", exportBackup);
+  importBtn.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", event => {
+    const file = event.target.files?.[0];
+    if (file) restoreBackup(file);
+    event.target.value = "";
+  });
+
+  window.IANEditorBackup = {
+    export: exportBackup,
+    restore: restoreBackup
+  };
+
+  console.log("IAN EDITORS project backup module loaded.");
+})();
