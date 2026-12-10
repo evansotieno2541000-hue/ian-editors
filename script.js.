@@ -1,314 +1,625 @@
 
-<style>
-* {
-  box-sizing: border-box;
-}
+(() => {
+  "use strict";
 
-html, body {
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  overflow: hidden;
-  background: #101014;
-  color: white;
-  font-family: Arial, sans-serif;
-}
+  const editor = window.IANEditor = {
+    media: [],
+    clips: [],
+    selectedClip: null,
+    background: null,
+    objectUrls: [],
+    recorder: null,
+    recordingChunks: [],
+    recordingStream: null
+  };
 
-.editor-workspace {
-  height: 100dvh;
-  width: 100vw;
-  display: grid;
-  grid-template-rows: 55px minmax(0, 1fr) 230px;
-  overflow: hidden;
-}
+  const $ = id => document.getElementById(id);
 
-.editor-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 18px;
-  background: #19191f;
-  border-bottom: 1px solid #303039;
-}
+  const elements = {
+    videoUpload: $("videoUpload"),
+    imageUpload: $("imageUpload"),
+    audioUpload: $("audioUpload"),
+    backgroundUpload: $("backgroundUpload"),
+    mediaLibrary: $("mediaLibrary"),
+    videoPreview: $("videoPreview"),
+    backgroundPreview: $("backgroundPreview"),
+    previewStage: $("previewStage"),
+    overlayLayer: $("overlayLayer"),
+    captionLayer: $("captionLayer"),
+    playBtn: $("playBtn"),
+    pauseBtn: $("pauseBtn"),
+    stopBtn: $("stopBtn"),
+    currentTime: $("currentTime"),
+    addTextBtn: $("addTextBtn"),
+    splitBtn: $("splitBtn"),
+    recordBtn: $("recordBtn"),
+    exportBtn: $("exportBtn")
+  };
 
-.editor-header h2 {
-  font-size: 18px;
-  color: #8b72ff;
-}
-
-.editor-main {
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) 240px;
-  overflow: hidden;
-}
-
-.editor-panel {
-  min-width: 0;
-  min-height: 0;
-  padding: 12px;
-  background: #19191f;
-  overflow-y: auto;
-}
-
-.editor-panel h3 {
-  font-size: 14px;
-  margin-top: 4px;
-}
-
-.editor-panel button,
-.editor-header button {
-  background: #292932;
-  color: white;
-  border: 1px solid #41414c;
-  padding: 9px 12px;
-  margin: 4px 0;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.editor-panel button:hover,
-.editor-header button:hover {
-  background: #5542b9;
-}
-
-.media-button {
-  width: 100%;
-}
-
-.video-work-area {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 12px;
-  background: #0c0c10;
-  overflow: hidden;
-}
-
-.preview-heading {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 10px;
-  color: #aaa;
-  font-size: 13px;
-}
-
-.preview-stage {
-  position: relative;
-  width: min(100%, 900px);
-  height: min(100%, 560px);
-  aspect-ratio: 16 / 9;
-  background: #000;
-  overflow: hidden;
-  border: 1px solid #393943;
-  border-radius: 8px;
-}
-
-#videoPreview,
-#backgroundPreview {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-#backgroundPreview {
-  object-fit: cover;
-  display: none;
-}
-
-#videoPreview {
-  z-index: 1;
-}
-
-#overlayLayer {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-}
-
-#overlayLayer > * {
-  pointer-events: auto;
-}
-
-.preview-controls {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 12px;
-}
-
-.timeline-area {
-  min-height: 0;
-  padding: 10px 14px;
-  background: #19191f;
-  border-top: 1px solid #393943;
-  overflow: auto;
-}
-
-.timeline-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 10px;
-}
-
-.timeline-track {
-  min-width: 700px;
-  height: 42px;
-  margin: 6px 0;
-  padding: 5px;
-  background: #25252d;
-  border-radius: 5px;
-  border: 1px solid #393943;
-}
-
-.timeline-clip {
-  display: inline-flex;
-  align-items: center;
-  height: 29px;
-  padding: 0 12px;
-  margin-right: 5px;
-  background: #6651cf;
-  border-radius: 4px;
-  font-size: 12px;
-}
-
-@media (max-width: 800px) {
-  .editor-main {
-    grid-template-columns: 125px minmax(0, 1fr);
+  function createId() {
+    return "ian_" + Date.now() + "_" +
+      Math.random().toString(36).slice(2, 8);
   }
 
-  .properties-panel {
-    display: none;
+  function makeUrl(file) {
+    const url = URL.createObjectURL(file);
+    editor.objectUrls.push(url);
+    return url;
   }
 
-  .editor-workspace {
-    grid-template-rows: 50px minmax(0, 1fr) 190px;
+  function formatTime(seconds) {
+    if (!Number.isFinite(seconds)) seconds = 0;
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    return String(mins).padStart(2, "0") + ":" +
+      String(secs).padStart(2, "0");
   }
-}
-</style>
 
-<div class="editor-workspace">
+  function showMessage(message) {
+    let notice = $("ianNotice");
 
-  <header class="editor-header">
-    <h2>IAN EDITORS</h2>
-    <div>
-      <button id="undoBtn">Undo</button>
-      <button id="redoBtn">Redo</button>
-      <button id="exportBtn">Export</button>
-    </div>
-  </header>
+    if (!notice) {
+      notice = document.createElement("div");
+      notice.id = "ianNotice";
+      Object.assign(notice.style, {
+        position: "fixed",
+        top: "65px",
+        left: "50%",
+        transform: "translateX(-50%)",
+        background: "#6651cf",
+        color: "white",
+        padding: "12px 18px",
+        borderRadius: "8px",
+        zIndex: "99999",
+        fontSize: "14px"
+      });
+      document.body.appendChild(notice);
+    }
 
-  <main class="editor-main">
+    notice.textContent = message;
+    notice.style.display = "block";
 
-    <aside class="editor-panel">
-      <h3>Media Library</h3>
+    clearTimeout(notice.hideTimer);
+    notice.hideTimer = setTimeout(() => {
+      notice.style.display = "none";
+    }, 2500);
+  }
 
-      <button class="media-button"
-        onclick="document.getElementById('videoUpload').click()">
-        + Import Video
-      </button>
+  function getTrack(type) {
+    const ids = {
+      video: "videoTrack",
+      image: "videoTrack",
+      audio: "audioTrack",
+      background: "backgroundTrack",
+      text: "textTrack"
+    };
 
-      <input id="videoUpload" type="file"
-        accept="video/*" multiple hidden>
+    return $(ids[type]) || $("timelineTracks");
+  }
 
-      <button class="media-button"
-        onclick="document.getElementById('imageUpload').click()">
-        + Import Image
-      </button>
+  function addTimelineClip(item, type) {
+    const track = getTrack(type);
+    if (!track) return;
 
-      <input id="imageUpload" type="file"
-        accept="image/*" multiple hidden>
+    const clip = {
+      id: createId(),
+      name: item.name,
+      type,
+      url: item.url,
+      file: item.file,
+      start: 0,
+      duration: item.duration || 5
+    };
 
-      <button class="media-button"
-        onclick="document.getElementById('audioUpload').click()">
-        + Import Audio
-      </button>
+    editor.clips.push(clip);
 
-      <input id="audioUpload" type="file"
-        accept="audio/*" multiple hidden>
+    const block = document.createElement("button");
+    block.type = "button";
+    block.className = "timeline-clip";
+    block.dataset.clipId = clip.id;
+    block.textContent = item.name;
 
-      <button class="media-button"
-        onclick="document.getElementById('backgroundUpload').click()">
-        + Background
-      </button>
+    Object.assign(block.style, {
+      display: "inline-flex",
+      maxWidth: "220px",
+      overflow: "hidden",
+      whiteSpace: "nowrap",
+      textOverflow: "ellipsis",
+      cursor: "pointer"
+    });
 
-      <input id="backgroundUpload" type="file"
-        accept="image/*" hidden>
+    block.addEventListener("click", () => {
+      editor.selectedClip = clip;
+      showMessage("Selected: " + clip.name);
+    });
 
-      <div id="mediaLibrary"></div>
-    </aside>
+    track.appendChild(block);
+    return clip;
+  }
 
-    <section class="video-work-area">
+  function renderMedia() {
+    const library = elements.mediaLibrary;
+    if (!library) return;
 
-      <div class="preview-heading">
-        <span>VIDEO PREVIEW</span>
-        <span>16:9</span>
-      </div>
+    library.innerHTML = "";
 
-      <div class="preview-stage">
-        <img id="backgroundPreview" alt="Video background">
+    editor.media.forEach(item => {
+      const card = document.createElement("div");
 
-        <video id="videoPreview"
-          playsinline></video>
+      Object.assign(card.style, {
+        marginTop: "10px",
+        padding: "9px",
+        background: "#292932",
+        borderRadius: "7px",
+        cursor: "pointer",
+        overflow: "hidden"
+      });
 
-        <div id="overlayLayer"></div>
-      </div>
+      const title = document.createElement("div");
+      title.textContent = item.name;
+      title.style.fontSize = "12px";
+      title.style.overflowWrap = "anywhere";
 
-      <div class="preview-controls">
-        <button id="playBtn">▶ Play</button>
-        <button id="pauseBtn">Ⅱ Pause</button>
-        <button id="stopBtn">■ Stop</button>
-        <span id="currentTime">00:00</span>
-      </div>
+      const type = document.createElement("small");
+      type.textContent = item.type.toUpperCase();
+      type.style.color = "#aaa";
 
-    </section>
+      card.append(title, type);
 
-    <aside class="editor-panel properties-panel">
-      <h3>Editing Tools</h3>
-      <button class="media-button" id="addTextBtn">Add Text</button>
-      <button class="media-button" id="splitBtn">Split Clip</button>
-      <button class="media-button" id="cropBtn">Crop</button>
-      <button class="media-button" id="effectsBtn">Effects</button>
-      <button class="media-button" id="filterBtn">Filters</button>
-      <button class="media-button" id="speedBtn">Speed</button>
-      <button class="media-button" id="recordBtn">Record</button>
-      <div id="propertiesPanel"></div>
-    </aside>
+      card.addEventListener("click", () => selectMedia(item));
 
-  </main>
+      library.appendChild(card);
+    });
+  }
 
-  <section class="timeline-area">
-    <div class="timeline-toolbar">
-      <strong>Editing Timeline</strong>
-      <span>Tracks</span>
-    </div>
+  function addMedia(file, type) {
+    if (!file) return;
 
-    <div id="timelineRuler"></div>
-    <div id="timelineTracks">
-      <div class="timeline-track" id="videoTrack">
-        Video Track
-      </div>
+    const item = {
+      id: createId(),
+      name: file.name,
+      type,
+      file,
+      url: makeUrl(file)
+    };
 
-      <div class="timeline-track" id="backgroundTrack">
-        Background Track
-      </div>
+    editor.media.push(item);
 
-      <div class="timeline-track" id="audioTrack">
-        Audio Track
-      </div>
+    if (type === "video" || type === "audio") {
+      const probe = document.createElement(
+        type === "video" ? "video" : "audio"
+      );
 
-      <div class="timeline-track" id="textTrack">
-        Text Track
-      </div>
-    </div>
-  </section>
+      probe.preload = "metadata";
+      probe.src = item.url;
 
-</div>
+      probe.addEventListener("loadedmetadata", () => {
+        item.duration = Number.isFinite(probe.duration)
+          ? probe.duration : 5;
+
+        const clip = editor.clips.find(c => c.url === item.url);
+        if (clip) clip.duration = item.duration;
+      }, { once: true });
+    }
+
+    renderMedia();
+
+    if (type === "video" || type === "audio" || type === "image") {
+      addTimelineClip(item, type);
+    }
+
+    if (type === "video") {
+      selectMedia(item);
+    }
+
+    showMessage("Imported: " + file.name);
+  }
+
+  function selectMedia(item) {
+    if (!item) return;
+
+    if (item.type === "video") {
+      elements.videoPreview.src = item.url;
+      elements.videoPreview.load();
+      elements.videoPreview.style.display = "block";
+      showMessage("Video loaded into preview");
+    }
+
+    if (item.type === "image") {
+      addImageOverlay(item.url, item.name);
+    }
+
+    if (item.type === "audio") {
+      showMessage("Audio imported. It is ready in the timeline.");
+    }
+  }
+
+  function setBackground(file) {
+    if (!file || !file.type.startsWith("image/")) {
+      showMessage("Please choose an image.");
+      return;
+    }
+
+    const item = {
+      id: createId(),
+      name: file.name,
+      type: "background",
+      file,
+      url: makeUrl(file)
+    };
+
+    editor.background = item;
+
+    elements.backgroundPreview.src = item.url;
+    elements.backgroundPreview.style.display = "block";
+
+    const existing = editor.clips.find(c => c.type === "background");
+
+    if (existing) {
+      existing.name = item.name;
+      existing.url = item.url;
+      existing.file = file;
+
+      const oldBlock = document.querySelector(
+        `[data-clip-id="${existing.id}"]`
+      );
+
+      if (oldBlock) oldBlock.textContent = item.name;
+    } else {
+      addTimelineClip(item, "background");
+    }
+
+    showMessage("Background added");
+  }
+
+  function addImageOverlay(url, name) {
+    if (!elements.overlayLayer) return;
+
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = name || "Image overlay";
+    img.draggable = false;
+
+    Object.assign(img.style, {
+      position: "absolute",
+      left: "35%",
+      top: "35%",
+      width: "30%",
+      maxHeight: "80%",
+      objectFit: "contain",
+      cursor: "move"
+    });
+
+    makeDraggable(img);
+    elements.overlayLayer.appendChild(img);
+
+    showMessage("Image overlay added");
+  }
+
+  function makeDraggable(element) {
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let originalLeft = 0;
+    let originalTop = 0;
+
+    element.addEventListener("pointerdown", event => {
+      dragging = true;
+      element.setPointerCapture(event.pointerId);
+
+      const parent = element.parentElement.getBoundingClientRect();
+      const rect = element.getBoundingClientRect();
+
+      startX = event.clientX;
+      startY = event.clientY;
+      originalLeft = rect.left - parent.left;
+      originalTop = rect.top - parent.top;
+
+      event.preventDefault();
+    });
+
+    element.addEventListener("pointermove", event => {
+      if (!dragging) return;
+
+      const parent = element.parentElement.getBoundingClientRect();
+
+      const left = originalLeft + event.clientX - startX;
+      const top = originalTop + event.clientY - startY;
+
+      element.style.left =
+        Math.max(0, Math.min(parent.width - element.offsetWidth, left)) +
+        "px";
+
+      element.style.top =
+        Math.max(0, Math.min(parent.height - element.offsetHeight, top)) +
+        "px";
+
+      element.style.width = "auto";
+      element.style.maxWidth = "90%";
+    });
+
+    element.addEventListener("pointerup", () => {
+      dragging = false;
+    });
+
+    element.addEventListener("pointercancel", () => {
+      dragging = false;
+    });
+  }
+
+  function addCaption() {
+    if (!elements.captionLayer) return;
+
+    const text = prompt("Enter your caption:");
+    if (!text || !text.trim()) return;
+
+    const caption = document.createElement("div");
+    caption.textContent = text;
+
+    Object.assign(caption.style, {
+      position: "absolute",
+      left: "10%",
+      bottom: "10%",
+      width: "80%",
+      color: "white",
+      fontSize: "30px",
+      fontWeight: "bold",
+      textAlign: "center",
+      textShadow: "2px 2px 5px black",
+      cursor: "move"
+    });
+
+    makeDraggable(caption);
+    elements.captionLayer.appendChild(caption);
+
+    const clip = {
+      id: createId(),
+      name: text,
+      type: "text",
+      start: elements.videoPreview.currentTime || 0,
+      duration: 5
+    };
+
+    editor.clips.push(clip);
+    const track = getTrack("text");
+
+    if (track) {
+      const block = document.createElement("button");
+      block.className = "timeline-clip";
+      block.dataset.clipId = clip.id;
+      block.textContent = text;
+      track.appendChild(block);
+    }
+
+    showMessage("Caption added");
+  }
+
+  function playVideo() {
+    if (!elements.videoPreview.src) {
+      showMessage("Import a video first.");
+      return;
+    }
+
+    elements.videoPreview.play().catch(() => {
+      showMessage("Unable to play this video format.");
+    });
+  }
+
+  function pauseVideo() {
+    elements.videoPreview.pause();
+  }
+
+  function stopVideo() {
+    elements.videoPreview.pause();
+    elements.videoPreview.currentTime = 0;
+  }
+
+  function updateTime() {
+    if (elements.currentTime) {
+      elements.currentTime.textContent =
+        formatTime(elements.videoPreview.currentTime);
+    }
+  }
+
+  function splitClip() {
+    const video = elements.videoPreview;
+
+    if (!editor.selectedClip) {
+      showMessage("Select a timeline clip first.");
+      return;
+    }
+
+    const clip = editor.selectedClip;
+    const splitAt = video.currentTime;
+
+    if (splitAt <= clip.start ||
+        splitAt >= clip.start + clip.duration) {
+      showMessage("Move the playhead inside the selected clip.");
+      return;
+    }
+
+    const secondDuration = clip.start + clip.duration - splitAt;
+    clip.duration = splitAt - clip.start;
+
+    const second = {
+      ...clip,
+      id: createId(),
+      name: clip.name + " (split)",
+      start: splitAt,
+      duration: secondDuration
+    };
+
+    editor.clips.push(second);
+
+    const track = getTrack(clip.type);
+    if (track) {
+      const block = document.createElement("button");
+      block.className = "timeline-clip";
+      block.dataset.clipId = second.id;
+      block.textContent = second.name;
+      track.appendChild(block);
+    }
+
+    showMessage("Clip split in timeline metadata.");
+  }
+
+  async function startRecording() {
+    try {
+      if (!navigator.mediaDevices?.getDisplayMedia) {
+        showMessage("Screen recording is not supported here.");
+        return;
+      }
+
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: true
+      });
+
+      editor.recordingStream = stream;
+      editor.recordingChunks = [];
+
+      const options = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+        ? { mimeType: "video/webm;codecs=vp9" }
+        : { mimeType: "video/webm" };
+
+      editor.recorder = new MediaRecorder(stream, options);
+
+      editor.recorder.ondataavailable = event => {
+        if (event.data.size > 0) {
+          editor.recordingChunks.push(event.data);
+        }
+      };
+
+      editor.recorder.onstop = () => {
+        const blob = new Blob(editor.recordingChunks, {
+          type: "video/webm"
+        });
+
+        const file = new File(
+          [blob],
+          "ian-screen-recording.webm",
+          { type: "video/webm" }
+        );
+
+        addMedia(file, "video");
+
+        stream.getTracks().forEach(track => track.stop());
+        editor.recordingStream = null;
+        showMessage("Recording saved to Media Library");
+      };
+
+      stream.getVideoTracks()[0].addEventListener("ended", () => {
+        if (editor.recorder?.state === "recording") {
+          editor.recorder.stop();
+        }
+      });
+
+      editor.recorder.start();
+      showMessage("Screen recording started");
+    } catch (error) {
+      console.error(error);
+      showMessage("Recording was cancelled or unavailable.");
+    }
+  }
+
+  function stopRecording() {
+    if (editor.recorder?.state === "recording") {
+      editor.recorder.stop();
+    }
+  }
+
+  function exportProject() {
+    const video = elements.videoPreview;
+
+    if (!video.src) {
+      showMessage("Import a video before exporting.");
+      return;
+    }
+
+    showMessage("Export is not connected yet. We will add the video renderer next.");
+  }
+
+  function bindUpload(input, type) {
+    if (!input) return;
+
+    input.addEventListener("change", event => {
+      const files = Array.from(event.target.files || []);
+
+      files.forEach(file => {
+        if (type === "video" && !file.type.startsWith("video/")) return;
+        if (type === "image" && !file.type.startsWith("image/")) return;
+        if (type === "audio" && !file.type.startsWith("audio/")) return;
+
+        addMedia(file, type);
+      });
+
+      input.value = "";
+    });
+  }
+
+  bindUpload(elements.videoUpload, "video");
+  bindUpload(elements.imageUpload, "image");
+  bindUpload(elements.audioUpload, "audio");
+
+  if (elements.backgroundUpload) {
+    elements.backgroundUpload.addEventListener("change", event => {
+      const file = event.target.files?.[0];
+      if (file) setBackground(file);
+      event.target.value = "";
+    });
+  }
+
+  elements.playBtn?.addEventListener("click", playVideo);
+  elements.pauseBtn?.addEventListener("click", pauseVideo);
+  elements.stopBtn?.addEventListener("click", stopVideo);
+
+  elements.videoPreview?.addEventListener("timeupdate", updateTime);
+
+  elements.addTextBtn?.addEventListener("click", addCaption);
+  elements.splitBtn?.addEventListener("click", splitClip);
+
+  elements.recordBtn?.addEventListener("click", () => {
+    if (editor.recorder?.state === "recording") {
+      stopRecording();
+    } else {
+      startRecording();
+    }
+  });
+
+  elements.exportBtn?.addEventListener("click", exportProject);
+
+  $("cropBtn")?.addEventListener("click", () => {
+    showMessage("Crop tool will be connected next.");
+  });
+
+  $("effectsBtn")?.addEventListener("click", () => {
+    showMessage("Effects tool will be connected next.");
+  });
+
+  $("filterBtn")?.addEventListener("click", () => {
+    showMessage("Filters tool will be connected next.");
+  });
+
+  $("speedBtn")?.addEventListener("click", () => {
+    if (!elements.videoPreview.src) {
+      showMessage("Import a video first.");
+      return;
+    }
+
+    const speed = Number(prompt("Enter playback speed (0.25 to 3):", "1"));
+
+    if (Number.isFinite(speed) && speed >= 0.25 && speed <= 3) {
+      elements.videoPreview.playbackRate = speed;
+      showMessage("Playback speed: " + speed + "x");
+    }
+  });
+
+  window.addEventListener("beforeunload", () => {
+    editor.objectUrls.forEach(url => URL.revokeObjectURL(url));
+  });
+
+  renderMedia();
+
+  console.log("IAN EDITORS script.js loaded successfully.");
+  showMessage("IAN EDITORS is ready.");
+})();
