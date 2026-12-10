@@ -1,820 +1,522 @@
 
-/* ==========================================
-   IAN EDITORS - MAIN JAVASCRIPT
-   Media Uploads, Backgrounds, Recording,
-   Captions and Timeline
-========================================== */
+(() => {
+  "use strict";
 
-const $ = (id) => document.getElementById(id);
+  const editor = window.IANEditor = {
+    media: [],
+    clips: [],
+    selectedClip: null,
+    background: null,
+    recording: false,
+    recordingStream: null,
+    recordingMode: null,
+    recordingChunks: [],
+    objectUrls: [],
+    recorder: null
+  };
 
-const editor = {
-  media: [],
-  clips: [],
-  selectedClip: null,
-  background: null,
-  recording: null,
-  recordingStream: null,
-  recordingMode: null,
-  recordingChunks: [],
-  objectUrls: []
-};
+  const $ = id => document.getElementById(id);
 
-// Make editor data available to other JS files.
-window.IANEditor = editor;
+  const elements = {
+    videoUpload: $("videoUpload"),
+    imageUpload: $("imageUpload"),
+    audioUpload: $("audioUpload"),
+    backgroundUpload: $("backgroundUpload"),
 
-// ==========================================
-// FILE UPLOAD
-// ==========================================
+    mediaLibrary: $("mediaLibrary"),
 
-function handleUpload(files, type) {
-  Array.from(files).forEach(file => {
+    videoPreview: $("videoPreview"),
+    backgroundPreview: $("backgroundPreview"),
+    overlayLayer: $("overlayLayer"),
+    captionLayer: $("captionLayer"),
+
+    captionText: $("captionText"),
+    captionColor: $("captionColor"),
+    captionSize: $("captionSize"),
+    addCaptionBtn: $("addCaptionBtn"),
+
+    cameraBtn: $("cameraBtn"),
+    voiceBtn: $("voiceBtn"),
+    screenBtn: $("screenBtn"),
+    stopRecordingBtn: $("stopRecordingBtn"),
+
+    recordingModal: $("recordingModal"),
+    recordingPreview: $("recordingPreview"),
+    recordingMessage: $("recordingMessage"),
+    beginRecordingBtn: $("beginRecordingBtn"),
+    finishRecordingBtn: $("finishRecordingBtn"),
+
+    propertiesPanel: $("propertiesPanel"),
+    aspectRatio: $("aspectRatio"),
+    splitBtn: $("splitBtn")
+  };
+
+  function createId() {
+    return "clip-" + Date.now() + "-" +
+      Math.random().toString(36).slice(2, 8);
+  }
+
+  function makeUrl(file) {
     const url = URL.createObjectURL(file);
-
     editor.objectUrls.push(url);
+    return url;
+  }
 
+  function addMedia(file, type) {
     const item = {
-      id: crypto.randomUUID(),
+      id: createId(),
       name: file.name,
       type,
       file,
-      url,
+      url: makeUrl(file),
       duration: 0
     };
 
     editor.media.push(item);
 
+    if (type === "video" || type === "audio") {
+      const media = document.createElement(
+        type === "video" ? "video" : "audio"
+      );
+
+      media.preload = "metadata";
+      media.src = item.url;
+
+      media.addEventListener("loadedmetadata", () => {
+        item.duration = Number.isFinite(media.duration)
+          ? media.duration
+          : 0;
+      }, { once: true });
+    }
+
+    renderMediaLibrary();
+
     if (type === "video") {
-      const tempVideo = document.createElement("video");
-      tempVideo.preload = "metadata";
-      tempVideo.src = url;
-
-      tempVideo.onloadedmetadata = () => {
-        item.duration = tempVideo.duration || 0;
-        addTimelineClip(item, "video");
-      };
-
-      tempVideo.onerror = () => addTimelineClip(item, "video");
-
+      addTimelineClip(item, "video");
     } else if (type === "audio") {
-      const tempAudio = document.createElement("audio");
-      tempAudio.preload = "metadata";
-      tempAudio.src = url;
-
-      tempAudio.onloadedmetadata = () => {
-        item.duration = tempAudio.duration || 0;
-        addTimelineClip(item, "audio");
-      };
-
-      tempAudio.onerror = () => addTimelineClip(item, "audio");
-
-    } else {
+      addTimelineClip(item, "audio");
+    } else if (type === "image") {
       addTimelineClip(item, "image");
     }
 
-    addMediaCard(item);
-  });
-}
-
-$("videoUpload").addEventListener("change", event => {
-  handleUpload(event.target.files, "video");
-  event.target.value = "";
-});
-
-$("imageUpload").addEventListener("change", event => {
-  handleUpload(event.target.files, "image");
-  event.target.value = "";
-});
-
-$("audioUpload").addEventListener("change", event => {
-  handleUpload(event.target.files, "audio");
-  event.target.value = "";
-});
-
-// ==========================================
-// MEDIA LIBRARY
-// ==========================================
-
-function addMediaCard(item) {
-  const library = $("mediaLibrary");
-
-  const empty = library.querySelector(".empty-library");
-  if (empty) empty.remove();
-
-  const card = document.createElement("div");
-  card.className = "media-card";
-  card.style.cssText = `
-    background:#222638;
-    border:1px solid #34394d;
-    border-radius:8px;
-    padding:8px;
-    cursor:pointer;
-    overflow:hidden;
-  `;
-
-  if (item.type === "image") {
-    const img = document.createElement("img");
-    img.src = item.url;
-    img.alt = item.name;
-    img.style.cssText =
-      "width:100%;height:75px;object-fit:cover;border-radius:5px;";
-    card.appendChild(img);
-
-  } else {
-    const icon = document.createElement("div");
-    icon.textContent =
-      item.type === "video" ? "▶ VIDEO" : "♫ AUDIO";
-
-    icon.style.cssText = `
-      height:75px;
-      display:grid;
-      place-items:center;
-      background:#30364b;
-      border-radius:5px;
-      color:white;
-      font-size:13px;
-    `;
-
-    card.appendChild(icon);
+    return item;
   }
 
-  const name = document.createElement("p");
-  name.textContent = item.name;
-  name.title = item.name;
-  name.style.cssText = `
-    font-size:10px;
-    margin-top:7px;
-    overflow:hidden;
-    text-overflow:ellipsis;
-    white-space:nowrap;
-  `;
+  function renderMediaLibrary() {
+    const library = elements.mediaLibrary;
+    if (!library) return;
 
-  card.appendChild(name);
+    library.innerHTML = "";
 
-  card.addEventListener("click", () => {
-    selectMedia(item);
-  });
+    editor.media.forEach(item => {
+      const card = document.createElement("div");
+      card.className = "media-item";
+      card.dataset.mediaId = item.id;
 
-  library.appendChild(card);
-}
+      let preview = "";
 
-function selectMedia(item) {
-  if (item.type === "video") {
-    showMainVideo(item);
+      if (item.type === "image") {
+        preview = `<img src="${item.url}" alt="">`;
+      } else if (item.type === "video") {
+        preview = `<video src="${item.url}" muted></video>`;
+      } else {
+        preview = `<div class="media-icon">♫ Audio</div>`;
+      }
+
+      card.innerHTML = `
+        ${preview}
+        <div class="media-name"></div>
+      `;
+
+      card.querySelector(".media-name").textContent = item.name;
+
+      card.addEventListener("click", () => selectMedia(item));
+
+      library.appendChild(card);
+    });
   }
 
-  if (item.type === "image") {
-    showImageOverlay(item);
+  function selectMedia(item) {
+    if (item.type === "video") {
+      elements.videoPreview.src = item.url;
+      elements.videoPreview.load();
+      elements.videoPreview.style.display = "block";
+    }
+
+    if (item.type === "image") {
+      addImageOverlay(item);
+    }
+
+    if (item.type === "audio") {
+      previewAudio(item);
+    }
   }
 
-  if (item.type === "audio") {
-    showAudioPreview(item);
-  }
-}
+  function addTimelineClip(item, type, extra = {}) {
+    const clip = {
+      id: createId(),
+      mediaId: item.id,
+      name: item.name,
+      type,
+      url: item.url,
+      start: 0,
+      duration: item.duration || 0,
+      trackName: extra.trackName || null,
+      ...extra
+    };
 
-// ==========================================
-// MAIN VIDEO PREVIEW
-// ==========================================
+    editor.clips.push(clip);
 
-function showMainVideo(item) {
-  const video = $("videoPreview");
+    // timeline.js owns timeline rendering.
+    if (typeof window.renderTimeline === "function") {
+      window.renderTimeline();
+    }
 
-  video.src = item.url;
-  video.load();
-
-  $("previewPlaceholder").style.display = "none";
-  video.style.display = "block";
-
-  video.onloadedmetadata = () => {
-    updateDuration();
-  };
-
-  video.onended = updateTime;
-}
-
-function updateDuration() {
-  const video = $("videoPreview");
-
-  if (Number.isFinite(video.duration)) {
-    $("totalTime").textContent = formatTime(video.duration);
-  }
-}
-
-function formatTime(seconds) {
-  if (!Number.isFinite(seconds)) return "00:00";
-
-  const minutes = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-
-  return (
-    String(minutes).padStart(2, "0") +
-    ":" +
-    String(secs).padStart(2, "0")
-  );
-}
-
-function updateTime() {
-  const video = $("videoPreview");
-
-  $("currentTime").textContent = formatTime(video.currentTime);
-  updateDuration();
-
-  const duration = video.duration || 0;
-
-  if (duration > 0) {
-    const percentage = video.currentTime / duration;
-
-    $("playhead").style.left =
-      `calc(135px + (100% - 135px) * ${percentage})`;
-  }
-}
-
-$("videoPreview").addEventListener("timeupdate", updateTime);
-
-$("playBtn").addEventListener("click", () => {
-  const video = $("videoPreview");
-
-  if (!video.src) {
-    alert("Please upload a video first.");
-    return;
+    return clip;
   }
 
-  if (video.paused) {
-    video.play();
-    $("playBtn").textContent = "Ⅱ";
-  } else {
-    video.pause();
-    $("playBtn").textContent = "▶";
-  }
-});
+  function addImageOverlay(item) {
+    const image = document.createElement("img");
 
-$("goStartBtn").addEventListener("click", () => {
-  $("videoPreview").currentTime = 0;
-});
+    image.src = item.url;
+    image.alt = item.name;
+    image.style.width = "30%";
+    image.style.left = "35%";
+    image.style.top = "35%";
 
-$("goEndBtn").addEventListener("click", () => {
-  const video = $("videoPreview");
+    image.draggable = false;
 
-  if (Number.isFinite(video.duration)) {
-    video.currentTime = video.duration;
-  }
-});
+    elements.overlayLayer.appendChild(image);
 
-// ==========================================
-// BACKGROUND PICTURE
-// ==========================================
+    addTimelineClip(item, "image", {
+      trackName: "imageTrack"
+    });
 
-$("backgroundUpload").addEventListener("change", event => {
-  const file = event.target.files[0];
-
-  if (!file) return;
-
-  if (editor.background) {
-    URL.revokeObjectURL(editor.background.url);
+    makeDraggable(image);
   }
 
-  const url = URL.createObjectURL(file);
+  function makeDraggable(element) {
+    let dragging = false;
+    let offsetX = 0;
+    let offsetY = 0;
 
-  editor.background = {
-    name: file.name,
-    file,
-    url
-  };
+    element.addEventListener("pointerdown", event => {
+      dragging = true;
 
-  editor.objectUrls.push(url);
+      const rect = element.getBoundingClientRect();
 
-  const background = $("backgroundPreview");
+      offsetX = event.clientX - rect.left;
+      offsetY = event.clientY - rect.top;
 
-  background.src = url;
-  background.style.display = "block";
+      element.setPointerCapture(event.pointerId);
+    });
 
-  addTimelineClip(editor.background, "background");
+    element.addEventListener("pointermove", event => {
+      if (!dragging) return;
 
-  $("saveStatus").textContent = "Background added";
+      const stage = $("previewStage");
+      const rect = stage.getBoundingClientRect();
 
-  event.target.value = "";
-});
+      const x = event.clientX - rect.left - offsetX;
+      const y = event.clientY - rect.top - offsetY;
 
-// ==========================================
-// IMAGE OVERLAYS
-// ==========================================
+      element.style.left = `${(x / rect.width) * 100}%`;
+      element.style.top = `${(y / rect.height) * 100}%`;
+    });
 
-function showImageOverlay(item) {
-  const layer = $("overlayLayer");
+    element.addEventListener("pointerup", () => {
+      dragging = false;
+    });
 
-  const img = document.createElement("img");
-
-  img.src = item.url;
-  img.alt = item.name;
-
-  img.style.cssText = `
-    position:absolute;
-    width:35%;
-    max-height:80%;
-    object-fit:contain;
-    left:32%;
-    top:10%;
-    pointer-events:auto;
-    cursor:move;
-  `;
-
-  layer.appendChild(img);
-
-  makeDraggable(img);
-
-  addTimelineClip(item, "image");
-}
-
-// ==========================================
-// SIMPLE DRAGGING FOR OVERLAYS
-// ==========================================
-
-function makeDraggable(element) {
-  let dragging = false;
-  let startX = 0;
-  let startY = 0;
-  let originalX = 0;
-  let originalY = 0;
-
-  element.addEventListener("pointerdown", event => {
-    dragging = true;
-
-    startX = event.clientX;
-    startY = event.clientY;
-
-    originalX = element.offsetLeft;
-    originalY = element.offsetTop;
-
-    element.setPointerCapture(event.pointerId);
-  });
-
-  element.addEventListener("pointermove", event => {
-    if (!dragging) return;
-
-    const parent = element.parentElement;
-
-    const x = originalX + event.clientX - startX;
-    const y = originalY + event.clientY - startY;
-
-    const maxX = parent.clientWidth - element.offsetWidth;
-    const maxY = parent.clientHeight - element.offsetHeight;
-
-    element.style.left =
-      Math.max(0, Math.min(x, maxX)) + "px";
-
-    element.style.top =
-      Math.max(0, Math.min(y, maxY)) + "px";
-  });
-
-  element.addEventListener("pointerup", () => {
-    dragging = false;
-  });
-
-  element.addEventListener("pointercancel", () => {
-    dragging = false;
-  });
-}
-
-// ==========================================
-// AUDIO PREVIEW
-// ==========================================
-
-let previewAudio = null;
-
-function showAudioPreview(item) {
-  if (previewAudio) {
-    previewAudio.pause();
+    element.addEventListener("pointercancel", () => {
+      dragging = false;
+    });
   }
 
-  previewAudio = new Audio(item.url);
-  previewAudio.play().catch(() => {
-    alert("Tap again to play the audio.");
-  });
-}
+  function previewAudio(item) {
+    const audio = new Audio(item.url);
 
-// ==========================================
-// TIMELINE CLIPS
-// ==========================================
-
-function addTimelineClip(item, type) {
-  const trackMap = {
-    video: "videoTrack",
-    image: "imageTrack",
-    background: "backgroundTrack",
-    audio: "audioTrack"
-  };
-
-  const track = $(trackMap[type]);
-
-  if (!track) return;
-
-  // Avoid duplicate timeline entries.
-  if (editor.clips.some(clip =>
-    clip.item === item && clip.type === type
-  )) return;
-
-  const clip = {
-    id: crypto.randomUUID(),
-    item,
-    type
-  };
-
-  editor.clips.push(clip);
-
-  const block = document.createElement("div");
-
-  block.className = `timeline-clip ${type}`;
-  block.textContent = item.name;
-
-  block.title = item.name;
-  block.dataset.clipId = clip.id;
-
-  const duration = item.duration || 5;
-  block.style.width = Math.max(90, duration * 25) + "px";
-
-  block.addEventListener("click", () => {
-    selectTimelineClip(clip, block);
-  });
-
-  track.appendChild(block);
-
-  $("saveStatus").textContent = "Media added to timeline";
-}
-
-function selectTimelineClip(clip, element) {
-  document.querySelectorAll(".timeline-clip").forEach(block => {
-    block.classList.remove("selected");
-  });
-
-  element.classList.add("selected");
-
-  editor.selectedClip = clip;
-
-  $("propertiesContent").innerHTML = `
-    <h3 style="margin-bottom:12px;font-size:14px;">
-      Selected Clip
-    </h3>
-    <p style="margin-bottom:10px;">${escapeHTML(clip.item.name)}</p>
-    <p>Type: ${escapeHTML(clip.type)}</p>
-    <p style="margin-top:10px;">
-      Use the timeline to organize your media.
-    </p>
-  `;
-}
-
-function escapeHTML(value) {
-  return String(value).replace(/[&<>"']/g, char => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#039;"
-  })[char]);
-}
-
-// ==========================================
-// CAPTIONS
-// ==========================================
-
-$("addCaptionBtn").addEventListener("click", addCaption);
-
-function addCaption() {
-  const text = $("captionText").value.trim();
-
-  if (!text) {
-    alert("Please type your caption first.");
-    return;
+    audio.play().catch(error => {
+      console.warn("Audio preview could not start:", error);
+    });
   }
 
-  const color = $("captionColor").value;
-  const size = $("captionSize").value;
+  function setBackground(file) {
+    const item = {
+      id: createId(),
+      name: file.name,
+      type: "background",
+      file,
+      url: makeUrl(file)
+    };
 
-  const caption = document.createElement("div");
+    editor.background = item;
 
-  caption.textContent = text;
+    elements.backgroundPreview.src = item.url;
+    elements.backgroundPreview.style.display = "block";
 
-  caption.style.cssText = `
-    position:absolute;
-    left:50%;
-    bottom:10%;
-    transform:translateX(-50%);
-    color:${color};
-    font-size:${size}px;
-    font-weight:bold;
-    text-align:center;
-    max-width:90%;
-    text-shadow:2px 2px 5px black;
-    pointer-events:auto;
-    cursor:move;
-    white-space:pre-wrap;
-  `;
+    addTimelineClip(item, "background", {
+      trackName: "backgroundTrack"
+    });
+  }
 
-  $("captionLayer").appendChild(caption);
+  function addCaption() {
+    const text = elements.captionText.value.trim();
 
-  makeDraggable(caption);
+    if (!text) {
+      alert("Enter your caption first.");
+      return;
+    }
 
-  const item = {
-    id: crypto.randomUUID(),
-    name: text,
-    type: "text",
-    duration: 5
-  };
+    const caption = document.createElement("div");
 
-  addTimelineClip(item, "text");
+    caption.textContent = text;
+    caption.style.left = "50%";
+    caption.style.top = "80%";
+    caption.style.transform = "translate(-50%, -50%)";
+    caption.style.color = elements.captionColor.value;
+    caption.style.fontSize =
+      `${Number(elements.captionSize.value) || 32}px`;
+    caption.style.fontWeight = "bold";
+    caption.style.textAlign = "center";
+    caption.style.textShadow = "2px 2px 5px #000";
+    caption.style.cursor = "move";
+    caption.style.maxWidth = "90%";
 
-  $("captionText").value = "";
-  $("saveStatus").textContent = "Caption added";
-}
+    elements.captionLayer.appendChild(caption);
+    makeDraggable(caption);
 
-// ==========================================
-// CAMERA AND MICROPHONE RECORDING
-// ==========================================
+    const item = {
+      id: createId(),
+      name: text,
+      type: "text",
+      duration: 5,
+      text,
+      color: elements.captionColor.value,
+      size: Number(elements.captionSize.value) || 32
+    };
 
-function openRecording(mode) {
-  editor.recordingMode = mode;
+    editor.clips.push({
+      ...item,
+      start: 0,
+      trackName: "textTrack"
+    });
 
-  $("recordingModal").classList.add("show");
+    if (typeof window.renderTimeline === "function") {
+      window.renderTimeline();
+    }
 
-  $("recordingMessage").textContent =
-    mode === "camera"
-      ? "Allow camera and microphone access."
-      : "Allow microphone access to record your voice.";
+    elements.captionText.value = "";
+  }
 
-  $("recordingPreview").style.display =
-    mode === "camera" ? "block" : "none";
+  function showRecordingModal(mode) {
+    editor.recordingMode = mode;
 
-  $("beginRecordingBtn").disabled = false;
-  $("finishRecordingBtn").disabled = true;
-}
+    if (elements.recordingModal) {
+      elements.recordingModal.classList.add("show");
+    }
 
-$("cameraBtn").addEventListener("click", () => {
-  openRecording("camera");
-});
+    if (elements.recordingMessage) {
+      elements.recordingMessage.textContent =
+        "Allow the requested browser permission to continue.";
+    }
+  }
 
-$("voiceBtn").addEventListener("click", () => {
-  openRecording("voice");
-});
+  async function startRecording() {
+    const mode = editor.recordingMode;
 
-$("beginRecordingBtn").addEventListener("click", async () => {
-  try {
-    let stream;
+    if (!mode) {
+      alert("Choose a recording mode first.");
+      return;
+    }
 
-    if (editor.recordingMode === "camera") {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: true,
-        audio: true
+    try {
+      let stream;
+
+      if (mode === "camera") {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: true
+        });
+
+      } else if (mode === "voice") {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: true
+        });
+
+      } else if (mode === "screen") {
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: true
+        });
+      }
+
+      editor.recordingStream = stream;
+      editor.recordingChunks = [];
+
+      if (mode === "camera" || mode === "screen") {
+        elements.recordingPreview.srcObject = stream;
+        elements.recordingPreview.style.display = "block";
+      } else {
+        elements.recordingPreview.style.display = "none";
+      }
+
+      const mimeType = [
+        "video/webm;codecs=vp9,opus",
+        "video/webm;codecs=vp8,opus",
+        "video/webm"
+      ].find(type => MediaRecorder.isTypeSupported(type));
+
+      editor.recorder = new MediaRecorder(
+        stream,
+        mimeType ? { mimeType } : undefined
+      );
+
+      editor.recorder.ondataavailable = event => {
+        if (event.data && event.data.size > 0) {
+          editor.recordingChunks.push(event.data);
+        }
+      };
+
+      editor.recorder.onstop = () => {
+        const blob = new Blob(editor.recordingChunks, {
+          type: editor.recorder.mimeType || "video/webm"
+        });
+
+        const extension = mode === "voice" ? "webm" : "webm";
+
+        const file = new File(
+          [blob],
+          `IAN-Recording-${Date.now()}.${extension}`,
+          { type: blob.type }
+        );
+
+        const mediaType = mode === "voice" ? "audio" : "video";
+
+        addMedia(file, mediaType);
+
+        stream.getTracks().forEach(track => track.stop());
+
+        editor.recordingStream = null;
+        editor.recording = false;
+
+        elements.recordingPreview.srcObject = null;
+
+        if (elements.recordingMessage) {
+          elements.recordingMessage.textContent =
+            "Recording added to your media library.";
+        }
+      };
+
+      editor.recorder.start();
+      editor.recording = true;
+
+      if (elements.recordingMessage) {
+        elements.recordingMessage.textContent = "Recording in progress...";
+      }
+
+      stream.getVideoTracks().forEach(track => {
+        track.addEventListener("ended", () => {
+          if (editor.recorder?.state === "recording") {
+            stopRecording();
+          }
+        }, { once: true });
       });
 
-      $("recordingPreview").srcObject = stream;
+    } catch (error) {
+      console.error("Recording error:", error);
 
+      alert(
+        "Recording could not start. Check your browser permissions and try again."
+      );
+
+      if (editor.recordingStream) {
+        editor.recordingStream.getTracks().forEach(track => track.stop());
+      }
+
+      editor.recordingStream = null;
+      editor.recording = false;
+    }
+  }
+
+  function stopRecording() {
+    if (editor.recorder?.state === "recording") {
+      editor.recorder.stop();
+    }
+
+    if (elements.recordingModal) {
+      elements.recordingModal.classList.remove("show");
+    }
+  }
+
+  function bindUpload(input, type) {
+    if (!input) return;
+
+    input.addEventListener("change", event => {
+      const files = Array.from(event.target.files || []);
+
+      files.forEach(file => addMedia(file, type));
+
+      input.value = "";
+    });
+  }
+
+  bindUpload(elements.videoUpload, "video");
+  bindUpload(elements.imageUpload, "image");
+  bindUpload(elements.audioUpload, "audio");
+
+  if (elements.backgroundUpload) {
+    elements.backgroundUpload.addEventListener("change", event => {
+      const file = event.target.files?.[0];
+
+      if (file) setBackground(file);
+
+      event.target.value = "";
+    });
+  }
+
+  elements.addCaptionBtn?.addEventListener("click", addCaption);
+
+  elements.cameraBtn?.addEventListener("click", () => {
+    showRecordingModal("camera");
+  });
+
+  elements.voiceBtn?.addEventListener("click", () => {
+    showRecordingModal("voice");
+  });
+
+  elements.screenBtn?.addEventListener("click", () => {
+    showRecordingModal("screen");
+  });
+
+  elements.beginRecordingBtn?.addEventListener("click", startRecording);
+
+  elements.finishRecordingBtn?.addEventListener("click", stopRecording);
+
+  elements.stopRecordingBtn?.addEventListener("click", stopRecording);
+
+  elements.splitBtn?.addEventListener("click", () => {
+    if (typeof window.IANEditorTimeline?.split === "function") {
+      window.IANEditorTimeline.split();
     } else {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: true
-      });
+      alert("Timeline split is not available yet.");
     }
-
-    startRecording(stream, editor.recordingMode);
-
-  } catch (error) {
-    console.error(error);
-    alert("Could not access your camera or microphone. Check browser permissions.");
-  }
-});
-
-// ==========================================
-// SCREEN RECORDING
-// ==========================================
-
-$("screenBtn").addEventListener("click", async () => {
-  if (!navigator.mediaDevices?.getDisplayMedia) {
-    alert("Screen recording is not supported by this browser.");
-    return;
-  }
-
-  try {
-    const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: true,
-      audio: true
-    });
-
-    startRecording(stream, "screen");
-
-  } catch (error) {
-    console.error(error);
-    alert("Screen recording was cancelled or permission was denied.");
-  }
-});
-
-// ==========================================
-// START RECORDING
-// ==========================================
-
-function startRecording(stream, mode) {
-  if (!window.MediaRecorder) {
-    alert("Recording is not supported by this browser.");
-    stream.getTracks().forEach(track => track.stop());
-    return;
-  }
-
-  editor.recordingStream = stream;
-  editor.recordingChunks = [];
-
-  let options = {};
-
-  if (MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")) {
-    options.mimeType = "video/webm;codecs=vp9,opus";
-  } else if (MediaRecorder.isTypeSupported("video/webm")) {
-    options.mimeType = "video/webm";
-  }
-
-  const recorder = new MediaRecorder(stream, options);
-
-  editor.recording = recorder;
-
-  recorder.ondataavailable = event => {
-    if (event.data.size > 0) {
-      editor.recordingChunks.push(event.data);
-    }
-  };
-
-  recorder.onstop = () => {
-    const blob = new Blob(editor.recordingChunks, {
-      type: recorder.mimeType || "video/webm"
-    });
-
-    const extension = blob.type.includes("audio") ? "webm" : "webm";
-
-    const file = new File(
-      [blob],
-      `IAN-Recording-${Date.now()}.${extension}`,
-      { type: blob.type }
-    );
-
-    const type = mode === "voice" ? "audio" : "video";
-
-    handleUpload([file], type);
-
-    stream.getTracks().forEach(track => track.stop());
-
-    if ($("recordingPreview").srcObject === stream) {
-      $("recordingPreview").srcObject = null;
-    }
-
-    $("recordingStatus").textContent = "Recording added to your media library";
-    $("recordingMessage").textContent = "Recording saved to your editor.";
-
-    $("beginRecordingBtn").disabled = false;
-    $("finishRecordingBtn").disabled = true;
-    $("stopRecordingBtn").disabled = true;
-
-    editor.recording = null;
-    editor.recordingStream = null;
-  };
-
-  recorder.start();
-
-  $("beginRecordingBtn").disabled = true;
-  $("finishRecordingBtn").disabled = false;
-  $("stopRecordingBtn").disabled = false;
-
-  $("recordingStatus").textContent = "Recording in progress...";
-  $("recordingMessage").textContent = "Recording is in progress.";
-}
-
-// ==========================================
-// STOP RECORDING
-// ==========================================
-
-function stopRecording() {
-  if (editor.recording && editor.recording.state !== "inactive") {
-    editor.recording.stop();
-  }
-}
-
-$("finishRecordingBtn").addEventListener("click", stopRecording);
-$("stopRecordingBtn").addEventListener("click", stopRecording);
-
-// ==========================================
-// CLOSE RECORDING WINDOW
-// ==========================================
-
-$("closeRecordingBtn").addEventListener("click", () => {
-  if (editor.recording && editor.recording.state !== "inactive") {
-    const confirmed = confirm("Stop the current recording?");
-
-    if (!confirmed) return;
-
-    stopRecording();
-  }
-
-  $("recordingModal").classList.remove("show");
-});
-
-// ==========================================
-// DELETE SELECTED CLIP
-// ==========================================
-
-$("deleteBtn").addEventListener("click", () => {
-  const selected = editor.selectedClip;
-
-  if (!selected) {
-    alert("Select a timeline clip first.");
-    return;
-  }
-
-  const index = editor.clips.indexOf(selected);
-
-  if (index !== -1) {
-    editor.clips.splice(index, 1);
-  }
-
-  document.querySelector(
-    `[data-clip-id="${selected.id}"]`
-  )?.remove();
-
-  editor.selectedClip = null;
-
-  $("propertiesContent").innerHTML =
-    "<p>Select a clip to edit its properties.</p>";
-
-  $("saveStatus").textContent = "Clip deleted";
-});
-
-// ==========================================
-// ASPECT RATIO
-// ==========================================
-
-$("aspectRatio").addEventListener("change", event => {
-  const stage = $("previewStage");
-
-  const ratios = {
-    "16:9": "16 / 9",
-    "9:16": "9 / 16",
-    "1:1": "1 / 1",
-    "4:5": "4 / 5"
-  };
-
-  stage.style.aspectRatio = ratios[event.target.value];
-
-  $("previewResolution").textContent = event.target.value;
-});
-
-// ==========================================
-// SAVE PROJECT STATUS
-// ==========================================
-
-$("saveBtn").addEventListener("click", () => {
-  $("saveStatus").textContent =
-    "Project data ready for saving";
-  alert(
-    "Project saving will be connected to the project storage system in a later step."
-  );
-});
-
-// ==========================================
-// EXPORT WINDOW
-// ==========================================
-
-$("exportBtn").addEventListener("click", () => {
-  $("exportModal").classList.add("show");
-});
-
-$("closeExportBtn").addEventListener("click", () => {
-  $("exportModal").classList.remove("show");
-});
-
-// ==========================================
-// ZOOM CONTROLS
-// ==========================================
-
-$("zoomInBtn").addEventListener("click", () => {
-  const zoom = $("timelineZoom");
-  zoom.value = Math.min(200, Number(zoom.value) + 10);
-  updateTimelineZoom();
-});
-
-$("zoomOutBtn").addEventListener("click", () => {
-  const zoom = $("timelineZoom");
-  zoom.value = Math.max(25, Number(zoom.value) - 10);
-  updateTimelineZoom();
-});
-
-$("timelineZoom").addEventListener("input", updateTimelineZoom);
-
-function updateTimelineZoom() {
-  const zoom = Number($("timelineZoom").value) / 100;
-
-  document.querySelectorAll(".timeline-clip").forEach(clip => {
-    clip.style.transform = `scaleX(${zoom})`;
-    clip.style.transformOrigin = "left center";
   });
-}
 
-// ==========================================
-// INITIALIZE
-// ==========================================
+  elements.aspectRatio?.addEventListener("change", event => {
+    const stage = $("previewStage");
 
-document.addEventListener("DOMContentLoaded", () => {
-  console.log("IAN EDITORS is ready.");
+    if (stage) {
+      stage.style.aspectRatio = event.target.value;
+    }
+  });
 
-  $("saveStatus").textContent = "Editor ready";
-});
+  window.IANEditorMedia = {
+    add: addMedia,
+    select: selectMedia,
+    addCaption,
+    setBackground,
+    stopRecording
+  };
+
+})();
